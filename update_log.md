@@ -1,3 +1,10 @@
+# 2.5.9 · IDEAL Fooocus
+
+* Organiza as novas gerações em `outputs/Dia=DD-MM-AAAA/hora=HH-MM-SS/`, agrupando os lotes de um mesmo dia.
+* Espelha prompts e metadados em `prompts/` com a mesma hierarquia, seguindo o horário de Brasília.
+* Preserva imagens e históricos existentes. Lotes iniciados no mesmo segundo recebem sufixos na pasta de horário.
+* Mantém o notebook permanente sem alterações.
+
 # 2.5.8 · IDEAL Fooocus
 
 * Corrige a inicialização do Gradio no Colab: trata o timeout de leitura da conexão HTTP local e aguarda a resposta real do servidor por até 180 segundos.

@@ -30,24 +30,29 @@ class GenerationOutput:
 
     def __init__(self, root, prompt, negative_prompt, *, created_at=None):
         started = (created_at or datetime.now(SAO_PAULO)).astimezone(SAO_PAULO)
-        stamp = started.strftime('%d-%m-%Y-h=%H-%M-%S')
+        day = started.strftime('Dia=%d-%m-%Y')
+        stamp = started.strftime('hora=%H-%M-%S')
         root = Path(root).absolute()
         root.mkdir(parents=True, exist_ok=True)
         prompts_root = os.environ.get('IDEAL_PROMPTS_PATH')
         archive = Path(prompts_root).absolute() if prompts_root else None
-        if archive == root:
+        if archive is not None and archive.resolve() == root.resolve():
             archive = None  # The regular output already contains these files.
+        # The day directory is shared, but every job reserves a unique time directory.
+        day_root = root / day
+        day_root.mkdir(parents=True, exist_ok=True)
         if archive is not None:
-            archive.mkdir(parents=True, exist_ok=True)
+            (archive / day).mkdir(parents=True, exist_ok=True)
         self.prompt_folder = None
         for number in count(1):
-            folder = root / (stamp if number == 1 else f'{stamp}_{number:02d}')
+            relative = Path(day) / (stamp if number == 1 else f'{stamp}_{number:02d}')
+            folder = root / relative
             try:
                 folder.mkdir()
             except FileExistsError:
                 continue
             if archive is not None:
-                prompt_folder = archive / folder.name
+                prompt_folder = archive / relative
                 try:
                     prompt_folder.mkdir()
                 except FileExistsError:
@@ -55,6 +60,7 @@ class GenerationOutput:
                     continue
                 self.prompt_folder = prompt_folder
             self.folder = folder
+            self.relative_folder = relative
             break
 
         self.images = []

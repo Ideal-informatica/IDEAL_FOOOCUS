@@ -2,12 +2,12 @@
 <img src="https://github.com/lllyasviel/Fooocus/assets/19834515/483fb86d-c9a2-4c20-997c-46dafc124f25">
 </div>
 
-# IDEAL Fooocus 2.5.8
+# IDEAL Fooocus 2.5.9
 
 [Abrir no Google Colab](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb) · [Guia em português](#colab)
 
-Cada clique em **Gerar** reúne o lote em uma pasta própria, por exemplo `outputs/31-12-2026-h=12-20-35/`.
-O horário segue o fuso de São Paulo. Um novo pedido no mesmo segundo recebe o sufixo `_02`, `_03` e assim por diante.
+Cada clique em **Gerar** reúne o lote em uma pasta própria, por exemplo `outputs/Dia=31-12-2026/hora=12-20-35/`.
+Todas as gerações do mesmo dia ficam na mesma pasta de data. O horário segue o fuso de São Paulo. Um novo pedido no mesmo segundo recebe o sufixo `_02`, `_03` e assim por diante na pasta de horário.
 As pastas antigas permanecem onde estão.
 
 Esta edição da Ideal Informática mantém a tradução em andamento de [lokera/Fooocus](https://github.com/lokera/Fooocus) e tem como base o [Fooocus original](https://github.com/lllyasviel/Fooocus). Para usar esta edição, abra o [notebook](#colab) ou clone o repositório da organização.
@@ -128,7 +128,7 @@ Na v2.5.8, a inicialização do Colab aguarda uma resposta HTTP real do Gradio p
 
 O notebook inicia o preset **Realistic** do repositório `Ideal-informatica/IDEAL_FOOOCUS` e reutiliza os modelos de `models/` no Drive. Em uma VM nova, rode a mesma célula. A configuração fica em `config/` e os registros da sessão em `logs/`. A medição do espaço considera a pasta do projeto. O aviso a partir de 24 GB serve para quem reservou 30 GB.
 
-Em `outputs/`, cada pedido cria sua pasta no formato `DD-MM-AAAA-h=HH-MM-SS`, mesmo com o mesmo texto. Cada lote mantém o horário inicial até terminar, inclusive se passar da meia-noite.
+Em `outputs/`, cada pedido cria uma subpasta `Dia=DD-MM-AAAA/hora=HH-MM-SS/`, mesmo com o mesmo texto. Por exemplo, `Dia=31-12-2026/hora=12-20-35/` e `Dia=31-12-2026/hora=15-10-00/` ficam agrupadas no mesmo dia. Pastas anteriores não são movidas, renomeadas ou apagadas. Cada lote mantém o horário inicial até terminar, inclusive se passar da meia-noite.
 
 | Arquivo | Conteúdo |
 | --- | --- |
@@ -137,7 +137,7 @@ Em `outputs/`, cada pedido cria sua pasta no formato `DD-MM-AAAA-h=HH-MM-SS`, me
 | `metadata.json` | Data com fuso e parâmetros por imagem, como seed, modelo e LoRAs quando disponíveis. |
 | `log.html` | Histórico visual com links relativos e opção de copiar os parâmetros. |
 
-A pasta `prompts/DD-MM-AAAA-h=HH-MM-SS/` guarda também uma cópia de `prompt.txt` e `metadata.json` do lote, com o mesmo nome de pasta das imagens. A expansão Fooocus V2 é ignorada quando o contexto GPT-2 não comporta o texto; o prompt original continua na geração.
+A pasta `prompts/Dia=DD-MM-AAAA/hora=HH-MM-SS/` guarda também uma cópia de `prompt.txt` e `metadata.json` do lote, com o mesmo caminho relativo (dia e horário) das imagens. A expansão Fooocus V2 é ignorada quando o contexto GPT-2 não comporta o texto; o prompt original continua na geração.
 
 Os textos são gravados ao criar a tarefa. O índice e o histórico são atualizados a cada imagem salva. Uma interrupção pode deixar o último arquivo incompleto. Se o pedido parar antes da primeira imagem, a pasta terá apenas os textos e o índice. As imagens intermediárias marcadas como temporárias ficam fora do histórico. A opção `--disable-image-log` desativa a gravação do lote.
 

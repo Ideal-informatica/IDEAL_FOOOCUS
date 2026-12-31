@@ -31,7 +31,7 @@ def log(img, metadata, metadata_parser: MetadataParser | None = None, output_for
     temporary = args_manager.args.disable_image_log or not persist_image
     if generation is not None and not temporary:
         image_path = generation.next_image(output_format)
-        date_string, local_temp_filename, only_name = generation.folder.name, str(image_path), image_path.name
+        date_string, local_temp_filename, only_name = generation.relative_folder.as_posix(), str(image_path), image_path.name
     else:
         # Preserve the legacy API for temporary files and callers outside the worker.
         from modules.util import generate_temp_filename

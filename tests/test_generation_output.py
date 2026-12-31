@@ -35,6 +35,10 @@ class TestGenerationOutput(unittest.TestCase):
         })
         dependencies.start()
         self.addCleanup(dependencies.stop)
+        env = patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop('IDEAL_PROMPTS_PATH', None)
         self.img = np.zeros((3, 5, 3), dtype=np.uint8)
 
     def request(self):
@@ -42,7 +46,7 @@ class TestGenerationOutput(unittest.TestCase):
 
     def test_batch_keeps_images_prompts_history_and_seeds(self):
         output = self.request()
-        self.assertEqual(output.folder.name, '31-12-2026-h=12-20-35')
+        self.assertEqual(output.folder.relative_to(self.root).as_posix(), 'Dia=31-12-2026/hora=12-20-35')
         self.assertIsNone(get_current_html_path(output))
         parser = Mock()
         parser.to_string.return_value = '{"prompt":"céu"}'
@@ -60,7 +64,8 @@ class TestGenerationOutput(unittest.TestCase):
             self.assertEqual(info['images'][-1]['parameters']['seed'], str(index))
             self.assertEqual(info['images'][-1]['filename'], Path(path).name)
             self.assertEqual(info['images'][-1]['positive'], task['positive'])
-        self.assertEqual(list(self.root.iterdir()), [output.folder])
+        self.assertEqual(list(self.root.iterdir()), [output.folder.parent])
+        self.assertEqual(list(output.folder.parent.iterdir()), [output.folder])
         prompt = (output.folder / 'prompt.txt').read_text(encoding='utf-8')
         self.assertIn('céu <azul>\nsol', prompt)
         self.assertIn('chuva', prompt)
@@ -68,7 +73,7 @@ class TestGenerationOutput(unittest.TestCase):
         self.assertEqual(history.count('class="image-container"'), 10)
         self.assertIn("src='imagem_010.png'", history)
         self.assertIn("Copiar parâmetros", history)
-        self.assertIn("Histórico da geração", history)
+        self.assertIn("Histórico da geração · Dia=31-12-2026/hora=12-20-35", history)
         self.assertIn('céu &lt;azul&gt;', history)
         self.assertNotIn('<azul>', history)
 
@@ -88,8 +93,8 @@ class TestGenerationOutput(unittest.TestCase):
         second = self.request()
         for output in (first, second, first):
             log(self.img, [('Upscale (Fast)', 'upscale_fast', '2x')], output_format='jpeg', generation=output)
-        self.assertTrue((self.root / '31-12-2026-h=23-59-59' / 'imagem_002.jpeg').is_file())
-        self.assertTrue((self.root / '01-01-2027-h=00-00-00' / 'imagem_001.jpeg').is_file())
+        self.assertTrue((self.root / 'Dia=31-12-2026' / 'hora=23-59-59' / 'imagem_002.jpeg').is_file())
+        self.assertTrue((self.root / 'Dia=01-01-2027' / 'hora=00-00-00' / 'imagem_001.jpeg').is_file())
         self.assertNotEqual(get_current_html_path(first), get_current_html_path(second))
 
     def test_temporary_images_excluded_from_history(self):
@@ -121,7 +126,7 @@ class TestGenerationOutput(unittest.TestCase):
 
     def test_prompt_archive_matches_and_preserves_existing_batch(self):
         archive = self.root.parent / 'prompts'
-        prior = archive / '31-12-2026-h=12-20-35'
+        prior = archive / 'Dia=31-12-2026' / 'hora=12-20-35'
         prior.mkdir(parents=True)
         (prior / 'prompt.txt').write_text('old prompt', encoding='utf-8')
         with patch.dict(os.environ, {'IDEAL_PROMPTS_PATH': str(archive)}):
@@ -129,6 +134,46 @@ class TestGenerationOutput(unittest.TestCase):
             self.assertEqual(output.folder.name, prior.name + '_02')
             log(self.img, [('Seed', 'seed', '42')], generation=output)
             for name in ('metadata.json', 'prompt.txt'):
-                self.assertEqual((output.folder / name).read_bytes(), (archive / output.folder.name / name).read_bytes())
+                self.assertEqual((output.folder / name).read_bytes(), (archive / output.relative_folder / name).read_bytes())
             self.assertEqual((prior / 'prompt.txt').read_text(), 'old prompt')
-            self.assertFalse((self.root / prior.name).exists())
+            self.assertFalse((self.root / prior.relative_to(archive)).exists())
+
+    def test_same_day_groups_different_hours_and_preserves_legacy(self):
+        legacy = self.root / '31-12-2026-h=12-20-35'
+        legacy.mkdir(parents=True)
+        old = legacy / 'prompt.txt'
+        old.write_text('legacy prompt', encoding='utf-8')
+        archive = self.root.parent / 'prompts'
+        legacy_archive = archive / legacy.name
+        legacy_archive.mkdir(parents=True)
+        (legacy_archive / 'prompt.txt').write_text('legacy archive', encoding='utf-8')
+        with patch.dict(os.environ, {'IDEAL_PROMPTS_PATH': str(archive)}):
+            first = self.request()
+            self.when = self.when.replace(hour=16)
+            second = self.request()
+            self.assertEqual(first.folder.parent, second.folder.parent)
+            self.assertEqual(first.folder.parent.name, 'Dia=31-12-2026')
+            self.assertEqual({first.folder.name, second.folder.name}, {'hora=12-20-35', 'hora=13-20-35'})
+            self.assertEqual(first.prompt_folder, archive / first.relative_folder)
+            self.assertEqual(second.prompt_folder, archive / second.relative_folder)
+        self.assertEqual(old.read_text(encoding='utf-8'), 'legacy prompt')
+        self.assertEqual((legacy_archive / 'prompt.txt').read_text(encoding='utf-8'), 'legacy archive')
+
+    def test_concurrent_batches_share_day_and_mirror_unique_paths(self):
+        archive = self.root.parent / 'prompts'
+        with patch.dict(os.environ, {'IDEAL_PROMPTS_PATH': str(archive)}):
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                requests = list(pool.map(lambda _: self.request(), range(6)))
+        self.assertEqual(len({output.relative_folder for output in requests}), 6)
+        self.assertEqual({output.folder.parent.name for output in requests}, {'Dia=31-12-2026'})
+        for output in requests:
+            self.assertEqual(output.prompt_folder.relative_to(archive), output.relative_folder)
+            self.assertEqual((output.folder / 'metadata.json').read_bytes(),
+                             (output.prompt_folder / 'metadata.json').read_bytes())
+
+    def test_same_archive_as_outputs_does_not_duplicate(self):
+        self.root.mkdir(parents=True)
+        with patch.dict(os.environ, {'IDEAL_PROMPTS_PATH': str(self.root)}):
+            output = self.request()
+        self.assertIsNone(output.prompt_folder)
+        self.assertEqual(output.relative_folder.as_posix(), 'Dia=31-12-2026/hora=12-20-35')
