@@ -67,6 +67,14 @@ def select_library(home, selected=""):
                 next((p for p in roots if p.is_dir()), roots[0]))
 
 
+def local_proxy_exceptions(env):
+    # Preserve existing user exceptions; bypass proxies for local startup/queue traffic.
+    values = [item.strip() for key in ("NO_PROXY", "no_proxy")
+              for item in env.get(key, "").split(",") if item.strip()]
+    value = ",".join(dict.fromkeys(values + ["127.0.0.1", "localhost", "::1"]))
+    env["NO_PROXY"] = env["no_proxy"] = value
+
+
 def main(pasta_drive=""):
     from google.colab import drive
 
@@ -117,11 +125,12 @@ print(torch.cuda.get_device_name(0))
     subprocess.run(pip + ["install", "--prefer-binary", "-r", "requirements_colab.txt"],
                    cwd=repo, check=True)
 
-    env = dict(os.environ, REQS_FILE=str(repo / "requirements_versions.txt"), TZ="America/Sao_Paulo", USE_TF="0", USE_FLAX="0",
+    env = dict(os.environ, IDEAL_COLAB_STARTUP="1", GRADIO_DEBUG="0", REQS_FILE=str(repo / "requirements_versions.txt"), TZ="America/Sao_Paulo", USE_TF="0", USE_FLAX="0",
                config_path=str(config / "config.txt"),
                config_example_path=str(config / "config_modification_tutorial.txt"),
                default_save_metadata_to_images="True", default_output_format="png",
                path_outputs=str(outputs), IDEAL_PROMPTS_PATH=str(prompts))
+    local_proxy_exceptions(env)
     # O carregador nativo reutiliza os pesos já presentes no Drive.
     for name in ("checkpoints", "loras", "embeddings", "vae_approx", "vae", "upscale_models",
                  "inpaint", "controlnet", "clip_vision", "safety_checker", "sam", "fooocus_expansion"):
@@ -142,7 +151,7 @@ print(torch.cuda.get_device_name(0))
     print("Cada clique em Gerar cria uma pasta. Mantenha esta célula em execução.")
     # Inicialização original, sem autenticação adicional. O link é público.
     with tempfile.TemporaryDirectory(prefix="ideal-") as work:
-        command = [PYTHON, "-u", "-c", "import launch", "--share", "--always-high-vram", "--all-in-fp16",
+        command = [PYTHON, "-u", "-X", "faulthandler", "-c", "import launch", "--share", "--always-high-vram", "--all-in-fp16",
                    "--disable-in-browser", "--disable-analytics", "--preset", "realistic",
                    "--output-path", str(outputs), "--temp-path", str(Path(work) / "temp")]
         log_path = logs / f"{session}.log"
@@ -163,6 +172,9 @@ print(torch.cuda.get_device_name(0))
                 if code:
                     print(f"\n[ERRO] Código de saída: {code} | Log: {log_path}")
                     print("".join(recent))
+                    if code == -11:
+                        print("[IDEAL] O processo encerrou com SIGSEGV. "
+                              "Reinicie a sessão do Colab antes de tentar novamente.")
                     raise RuntimeError(f"Fooocus encerrou com código {code}. Log: {log_path}")
             finally:
                 if process.poll() is None:

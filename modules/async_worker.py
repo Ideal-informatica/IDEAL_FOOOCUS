@@ -1,3 +1,4 @@
+import os
 import threading
 
 from extras.inpaint_mask import generate_mask_from_image, SAMOptions
@@ -1493,4 +1494,10 @@ def worker():
     pass
 
 
-threading.Thread(target=worker, daemon=True).start()
+def start_worker():
+    threading.Thread(target=worker, daemon=True).start()
+
+
+# In Colab, allow the web server to answer its readiness probe before loading SDXL.
+if os.environ.get("IDEAL_COLAB_STARTUP") != "1":
+    start_worker()

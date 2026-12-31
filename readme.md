@@ -2,7 +2,7 @@
 <img src="https://github.com/lllyasviel/Fooocus/assets/19834515/483fb86d-c9a2-4c20-997c-46dafc124f25">
 </div>
 
-# IDEAL Fooocus 2.5.7
+# IDEAL Fooocus 2.5.8
 
 [Abrir no Google Colab](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb) · [Guia em português](#colab)
 
@@ -123,6 +123,8 @@ See also the common problems and troubleshoots [here](troubleshoot.md).
 4. Clique em **Gerar**. Em **Histórico da geração**, abra o registro do lote. Também é possível consultar `log.html` no computador mantendo as imagens na mesma pasta.
 
 **Notebook permanente:** a partir da v2.5.7, salve uma cópia deste notebook uma única vez. A célula busca `colab_launcher.py` diretamente da branch `main` a cada execução, atualiza o código e lê `requirements_colab.txt`. As próximas melhorias devem ser publicadas no repositório, sem novas células ou notebooks. Reinicie a execução para receber atualizações. Cópias locais com alterações ou commits próprios são preservadas e uma nova cópia é usada, mantendo a biblioteca do Drive.
+
+Na v2.5.8, a inicialização do Colab aguarda uma resposta HTTP real do Gradio por até 180 segundos antes de carregar os modelos pesados. O link público continua sendo criado pelo Gradio, sem login adicional.
 
 O notebook inicia o preset **Realistic** do repositório `Ideal-informatica/IDEAL_FOOOCUS` e reutiliza os modelos de `models/` no Drive. Em uma VM nova, rode a mesma célula. A configuração fica em `config/` e os registros da sessão em `logs/`. A medição do espaço considera a pasta do projeto. O aviso a partir de 24 GB serve para quem reservou 30 GB.
 

@@ -1,3 +1,10 @@
+# 2.5.8 · IDEAL Fooocus
+
+* Corrige a inicialização do Gradio no Colab: trata o timeout de leitura da conexão HTTP local e aguarda a resposta real do servidor por até 180 segundos.
+* Carrega os modelos pesados após iniciar a interface web, evitando concorrência no teste inicial.
+* Conexões locais não usam proxies; diagnóstico de falhas nativas habilitado.
+* Mantém o notebook permanente e as pastas existentes no Google Drive sem mudanças.
+
 # 2.5.7 · IDEAL Fooocus
 
 * Inicializador permanente `colab_launcher.py` mantido no GitHub; uma única célula busca a versão atual da main.

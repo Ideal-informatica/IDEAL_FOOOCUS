@@ -1120,6 +1120,12 @@ def dump_default_english_config():
 
 # dump_default_english_config()
 
+colab_startup = os.environ.get("IDEAL_COLAB_STARTUP") == "1"
+if colab_startup:
+    from gradio import networking
+    from modules.colab_startup import install_readiness_check
+    install_readiness_check(networking)
+
 shared.gradio_root.launch(
     inbrowser=args_manager.args.in_browser,
     server_name=args_manager.args.listen,
@@ -1127,5 +1133,12 @@ shared.gradio_root.launch(
     share=args_manager.args.share,
     auth=check_auth if (args_manager.args.share or args_manager.args.listen) and auth_enabled else None,
     allowed_paths=[modules.config.path_outputs],
-    blocked_paths=[constants.AUTH_FILENAME]
+    blocked_paths=[constants.AUTH_FILENAME],
+    prevent_thread_lock=colab_startup
 )
+
+if colab_startup:
+    # The local HTTP probe and share setup have completed; load the models now.
+    print("[IDEAL] Servidor web inicializado. Carregando modelos...", flush=True)
+    worker.start_worker()
+    shared.gradio_root.block_thread()
