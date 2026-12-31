@@ -42,6 +42,12 @@ class GenerationOutput:
             self.folder = folder
             break
 
+        prompts_root = os.environ.get('IDEAL_PROMPTS_PATH')
+        self.prompt_folder = None
+        if prompts_root:
+            self.prompt_folder = Path(prompts_root) / self.folder.name
+            self.prompt_folder.mkdir(parents=True, exist_ok=True)
+
         self.images = []
         self.html_entries = ''
         self.created_at = started.isoformat(timespec='seconds')
@@ -49,6 +55,8 @@ class GenerationOutput:
         self.negative_prompt = negative_prompt
         (self.folder / 'prompt.txt').write_text(
             f'Prompt positivo\n{prompt}\n\nPrompt negativo\n{negative_prompt}\n', encoding='utf-8')
+        if self.prompt_folder is not None:
+            replace_text(self.prompt_folder / 'prompt.txt', (self.folder / 'prompt.txt').read_text(encoding='utf-8'))
         self._save_metadata()
 
     @property
@@ -72,4 +80,7 @@ class GenerationOutput:
     def _save_metadata(self):
         data = dict(created_at=self.created_at, timezone=TIMEZONE, prompt=self.prompt,
                     negative_prompt=self.negative_prompt, images=self.images)
-        replace_text(self.folder / 'metadata.json', json.dumps(data, ensure_ascii=False, indent=2) + '\n')
+        payload = json.dumps(data, ensure_ascii=False, indent=2) + '\n'
+        replace_text(self.folder / 'metadata.json', payload)
+        if self.prompt_folder is not None:
+            replace_text(self.prompt_folder / 'metadata.json', payload)
