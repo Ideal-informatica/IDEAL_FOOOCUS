@@ -2,7 +2,7 @@
 <img src="https://github.com/lllyasviel/Fooocus/assets/19834515/483fb86d-c9a2-4c20-997c-46dafc124f25">
 </div>
 
-# IDEAL Fooocus 2.5.6
+# IDEAL Fooocus 2.5.7
 
 [Abrir no Google Colab](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb) · [Guia em português](#colab)
 
@@ -119,8 +119,10 @@ See also the common problems and troubleshoots [here](troubleshoot.md).
 
 1. Selecione GPU T4 e o ambiente 2026.04 com Python 3.12. Execute a célula única e autorize o Google Drive.
 2. O notebook usa a pasta `Meu Drive/IDEAL_FOOOCUS` ou reutiliza `IDEAL_FOOOCUS_COLAB` se já existir. Se as duas existirem, prioriza a que já contém o Realistic. Em caso de empate usa `IDEAL_FOOOCUS`. O campo `PASTA_DRIVE` permite escolher manualmente.
-3. Crie uma senha temporária quando o Colab pedir. Abra o link do Gradio e entre como `ideal` com essa senha. Se você já tem um `auth.json` local, use as credenciais dele. Mantenha o link e a senha em privado.
+3. Abra o link do Gradio. O inicializador não cria senha nem exige login; se existir um `auth.json` local, o comportamento original do Fooocus é mantido. O link é público: mantenha-o privado.
 4. Clique em **Gerar**. Em **Histórico da geração**, abra o registro do lote. Também é possível consultar `log.html` no computador mantendo as imagens na mesma pasta.
+
+**Notebook permanente:** a partir da v2.5.7, salve uma cópia deste notebook uma única vez. A célula busca `colab_launcher.py` diretamente da branch `main` a cada execução, atualiza o código e lê `requirements_colab.txt`. As próximas melhorias devem ser publicadas no repositório, sem novas células ou notebooks. Reinicie a execução para receber atualizações. Cópias locais com alterações ou commits próprios são preservadas e uma nova cópia é usada, mantendo a biblioteca do Drive.
 
 O notebook inicia o preset **Realistic** do repositório `Ideal-informatica/IDEAL_FOOOCUS` e reutiliza os modelos de `models/` no Drive. Em uma VM nova, rode a mesma célula. A configuração fica em `config/` e os registros da sessão em `logs/`. A medição do espaço considera a pasta do projeto. O aviso a partir de 24 GB serve para quem reservou 30 GB.
 
@@ -132,6 +134,8 @@ Em `outputs/`, cada pedido cria sua pasta no formato `DD-MM-AAAA-h=HH-MM-SS`, me
 | `prompt.txt` | Textos positivo e negativo originais, inclusive quebras de linha. |
 | `metadata.json` | Data com fuso e parâmetros por imagem, como seed, modelo e LoRAs quando disponíveis. |
 | `log.html` | Histórico visual com links relativos e opção de copiar os parâmetros. |
+
+A pasta `prompts/DD-MM-AAAA-h=HH-MM-SS/` guarda também uma cópia de `prompt.txt` e `metadata.json` do lote, com o mesmo nome de pasta das imagens. A expansão Fooocus V2 é ignorada quando o contexto GPT-2 não comporta o texto; o prompt original continua na geração.
 
 Os textos são gravados ao criar a tarefa. O índice e o histórico são atualizados a cada imagem salva. Uma interrupção pode deixar o último arquivo incompleto. Se o pedido parar antes da primeira imagem, a pasta terá apenas os textos e o índice. As imagens intermediárias marcadas como temporárias ficam fora do histórico. A opção `--disable-image-log` desativa a gravação do lote.
 

@@ -1,8 +1,16 @@
+# 2.5.7 · IDEAL Fooocus
+
+* Inicializador permanente `colab_launcher.py` mantido no GitHub; uma única célula busca a versão atual da main.
+* Reutiliza a biblioteca do Drive, o preset Realistic e os modelos persistentes; não cria autenticação adicional.
+* Atualiza o clone sem apagar alterações locais; dependências específicas do Colab em `requirements_colab.txt`.
+* Arquiva os prompts e metadados em `prompts/` com a mesma data/hora das imagens, sem sobrescrever lotes existentes.
+* Protege o limite de contexto da expansão GPT-2 antes de acessar a GPU e mantém o prompt original sem duplicá-lo quando a expansão é ignorada.
+
 # 2.5.6 · IDEAL Fooocus
 
 * Cada clique em **Gerar** cria uma pasta com data brasileira e horário de São Paulo. Lotes simultâneos recebem nomes distintos.
 * O lote mantém imagens, prompts, parâmetros e histórico HTML juntos. A ampliação rápida também usa a pasta da tarefa.
-* O notebook de célula única usa este fork, o preset Realistic e o Google Drive. O acesso pelo link compartilhado exige uma senha.
+* O notebook de célula única usa este fork, o preset Realistic e o Google Drive. A versão inicial do notebook exigia uma senha (removida nas atualizações seguintes).
 
 # [2.5.5](https://github.com/lllyasviel/Fooocus/releases/tag/v2.5.5)
 

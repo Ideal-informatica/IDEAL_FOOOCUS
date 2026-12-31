@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -117,3 +118,17 @@ class TestGenerationOutput(unittest.TestCase):
                 log(self.img, [], generation=output)
         self.assertEqual(index.read_bytes(), saved)
         self.assertTrue((output.folder / 'imagem_001.png').is_file())
+
+    def test_prompt_archive_matches_and_preserves_existing_batch(self):
+        archive = self.root.parent / 'prompts'
+        prior = archive / '31-12-2026-h=12-20-35'
+        prior.mkdir(parents=True)
+        (prior / 'prompt.txt').write_text('old prompt', encoding='utf-8')
+        with patch.dict(os.environ, {'IDEAL_PROMPTS_PATH': str(archive)}):
+            output = self.request()
+            self.assertEqual(output.folder.name, prior.name + '_02')
+            log(self.img, [('Seed', 'seed', '42')], generation=output)
+            for name in ('metadata.json', 'prompt.txt'):
+                self.assertEqual((output.folder / name).read_bytes(), (archive / output.folder.name / name).read_bytes())
+            self.assertEqual((prior / 'prompt.txt').read_text(), 'old prompt')
+            self.assertFalse((self.root / prior.name).exists())

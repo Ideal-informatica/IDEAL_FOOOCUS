@@ -33,20 +33,29 @@ class GenerationOutput:
         stamp = started.strftime('%d-%m-%Y-h=%H-%M-%S')
         root = Path(root).absolute()
         root.mkdir(parents=True, exist_ok=True)
+        prompts_root = os.environ.get('IDEAL_PROMPTS_PATH')
+        archive = Path(prompts_root).absolute() if prompts_root else None
+        if archive == root:
+            archive = None  # The regular output already contains these files.
+        if archive is not None:
+            archive.mkdir(parents=True, exist_ok=True)
+        self.prompt_folder = None
         for number in count(1):
             folder = root / (stamp if number == 1 else f'{stamp}_{number:02d}')
             try:
                 folder.mkdir()
             except FileExistsError:
                 continue
+            if archive is not None:
+                prompt_folder = archive / folder.name
+                try:
+                    prompt_folder.mkdir()
+                except FileExistsError:
+                    folder.rmdir()  # Only the empty directory just reserved by this task.
+                    continue
+                self.prompt_folder = prompt_folder
             self.folder = folder
             break
-
-        prompts_root = os.environ.get('IDEAL_PROMPTS_PATH')
-        self.prompt_folder = None
-        if prompts_root:
-            self.prompt_folder = Path(prompts_root) / self.folder.name
-            self.prompt_folder.mkdir(parents=True, exist_ok=True)
 
         self.images = []
         self.html_entries = ''

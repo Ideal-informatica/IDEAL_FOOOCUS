@@ -96,7 +96,6 @@ class FooocusExpansion:
         if prompt == '':
             return ''
 
-        original_prompt = prompt
         prompt = safe_str(prompt) + ','
         tokenized_kwargs = self.tokenizer(prompt, return_tensors="pt", verbose=False)
         current_token_length = int(tokenized_kwargs.data['input_ids'].shape[1])
@@ -108,7 +107,7 @@ class FooocusExpansion:
             print(f'[Fooocus] Expansão V2 ignorada: {current_token_length} tokens, '
                   f'contexto necessário {max_token_length}, limite {context_limit}. '
                   'Prompt original preservado.')
-            return original_prompt
+            return ''
 
         if max_new_tokens == 0:
             return prompt[:-1]
