@@ -1,0 +1,55 @@
+name: Publicar IDEAL Fooocus v2.5.7
+'on':
+  push:
+    branches:
+      - release/ideal-2.5.7
+permissions:
+  contents: write
+jobs:
+  publicar:
+    if: github.repository == 'Ideal-informatica/IDEAL_FOOOCUS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Conferir o notebook e publicar a revisão da main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: '8bf5f45b57840158cd26cc091f977e21b41b847e'
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="IDEAL-Fooocus-Colab-v2.5.7.ipynb"
+          gh api "repos/$GITHUB_REPOSITORY/contents/fooocus_colab.ipynb?ref=$TARGET" --jq .content | base64 --decode > "$asset"
+          echo 'a78ec1ce44ba9aa5802670c596cc137f900f3c555b856ded487cba639b64837b  IDEAL-Fooocus-Colab-v2.5.7.ipynb' | sha256sum --check
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v2.5.7" --jq '.[] | select(.ref == "refs/tags/v2.5.7") | .object.sha')
+          if [[ -n "$refs" && "$refs" != "$TARGET" ]]; then
+            echo 'A tag v2.5.7 já aponta para outra revisão.'
+            exit 1
+          fi
+          cat > notes.md <<'NOTAS'
+          ## Inicializador permanente do Colab
+
+          A partir desta versão, use uma única cópia do notebook. O bootstrap busca `colab_launcher.py` da branch `main` a cada execução; as alterações futuras no repositório chegam ao Colab ao reiniciar a célula.
+
+          - Google Drive permanente: imagens, prompts, metadados, histórico HTML, configurações, logs e modelos.
+          - Preset Realistic e cache existentes preservados, sem baixar novamente modelos já presentes.
+          - Atualização automática do código, preservando cópias locais modificadas e sem redefinir o Drive.
+          - Arquivo de requisitos específico do Colab, sem modificar os requisitos nativos.
+          - Não cria autenticação adicional para o Gradio; o link público deve ser mantido em privado.
+          - Prompts e metadados espelhados em `prompts/` com o mesmo nome de pasta do lote, sem sobrescrita de arquivos antigos.
+          - Expansão GPT-2 protegida contra o excesso de contexto (inclusive prompts com 1261 tokens), preservando o texto original.
+
+          ### Instalação
+
+          Abra o [notebook permanente](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb), use o ambiente Colab 2026.04 com Python 3.12, GPU T4, autorize o Drive e execute a célula. Se estiver migrando de uma versão antiga, substitua a célula antiga uma única vez.
+
+          ### Validação
+
+          12 testes locais passaram, incluindo persistência, atualização Git, proteção de alterações locais e guarda de contexto GPT-2. A execução completa com GPU e Google Drive reais ainda precisa ser validada no Colab.
+
+          SHA-256 do notebook anexado
+
+          `a78ec1ce44ba9aa5802670c596cc137f900f3c555b856ded487cba639b64837b`
+          NOTAS
+          gh release create v2.5.7 "$asset" --repo "$GITHUB_REPOSITORY" --target "$TARGET" --title 'IDEAL Fooocus v2.5.7 — Inicializador permanente do Colab' --notes-file notes.md
+          gh release view v2.5.7 --repo "$GITHUB_REPOSITORY" --json url,assets,isDraft --jq '{url, isDraft, arquivos:[.assets[].name]}'
