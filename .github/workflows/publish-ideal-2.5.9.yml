@@ -1,0 +1,41 @@
+name: Publicar IDEAL Fooocus v2.5.9
+'on':
+  push:
+    branches:
+      - release/ideal-2.5.9
+permissions:
+  contents: write
+jobs:
+  publicar:
+    if: github.repository == 'Ideal-informatica/IDEAL_FOOOCUS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publicar versão da main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: 'a6984b09050fad871772a0b3c7a63a765438093d'
+        shell: bash
+        run: |
+          set -euo pipefail
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v2.5.9" --jq '.[] | select(.ref == "refs/tags/v2.5.9") | .object.sha')
+          if [[ -n "$refs" && "$refs" != "$TARGET" ]]; then
+            echo 'A tag já aponta para outra revisão.'
+            exit 1
+          fi
+          cat > notes.md <<'NOTAS'
+          ## Organização por dia e horário
+
+          - As novas gerações são gravadas em `outputs/Dia=31-12-2026/hora=12-20-35/`.
+          - Os prompts e metadados seguem a mesma hierarquia em `prompts/`.
+          - Cada clique em Gerar cria um lote independente; colisões no mesmo segundo recebem sufixos `_02`, `_03` etc.
+          - O horário permanece o de Brasília e é fixado no início da geração.
+          - Pastas e arquivos antigos não são movidos, renomeados ou apagados.
+          - O histórico HTML permanece junto das imagens, com o dia e o horário no título.
+
+          **O notebook permanente continua sem alterações.** Basta reiniciar e executar a mesma célula para carregar a versão nova.
+
+          24 testes locais aprovados, inclusive agrupamento de datas, virada do dia, concorrência, espelhamento dos prompts e preservação de dados existentes. A validação no Google Drive real deve ser feita na sessão Colab.
+          NOTAS
+          gh release create v2.5.9 --repo "$GITHUB_REPOSITORY" --target "$TARGET" --title 'IDEAL Fooocus v2.5.9 — Organização por dia e horário' --notes-file notes.md
+          gh release view v2.5.9 --repo "$GITHUB_REPOSITORY" --json url,isDraft
