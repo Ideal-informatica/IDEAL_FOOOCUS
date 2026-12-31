@@ -1,0 +1,43 @@
+name: Publicar IDEAL Fooocus v2.5.10
+'on':
+  push:
+    branches:
+      - release/ideal-2.5.10
+permissions:
+  contents: write
+jobs:
+  publicar:
+    if: github.repository == 'Ideal-informatica/IDEAL_FOOOCUS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publicar versão da main e validar notebook
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: '4b934d84876e943dbe19a184f880a131e8884000'
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="IDEAL-Fooocus-Colab-v2.5.10.ipynb"
+          gh api "repos/$GITHUB_REPOSITORY/contents/fooocus_colab.ipynb?ref=$TARGET" --jq .content | base64 --decode > "$asset"
+          echo 'b1e0d823fd92858df917c93236285dc2b41b857ba47fb94ce76becb68b5eb5ea  IDEAL-Fooocus-Colab-v2.5.10.ipynb' | sha256sum --check
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v2.5.10" --jq '.[] | select(.ref == "refs/tags/v2.5.10") | .object.sha')
+          if [[ -n "$refs" && "$refs" != "$TARGET" ]]; then
+            echo 'A tag já aponta para outra revisão.'
+            exit 1
+          fi
+          cat > notes.md <<'NOTAS'
+          ## Modo CPU experimental
+
+          - Nova opção `MODO_EXECUCAO` no formulário do Colab: GPU (padrão) ou CPU.
+          - CPU utiliza o Fooocus sem CUDA, com Realistic, uma imagem de 512×512 e 8 passos como padrões de teste. O UNet mantém pesos em FP16 e usa conversão para FP32 nos cálculos para reduzir RAM.
+          - O mesmo cache de modelos, imagens, prompts e hierarquia diária permanece intacto.
+          - Configuração CPU separada, logs identificados por modo e tempo acumulado até salvar cada imagem nos metadados.
+          - GPU mantém os parâmetros anteriores.
+
+          **Atualize a célula uma vez para adicionar o seletor.** Use ambiente 2026.04 com Python 3.12 e, para testar CPU, selecione CPU (sem acelerador) também no Colab. O notebook anterior continua funcionando no modo GPU.
+
+          30 testes locais aprovados. A geração completa no Colab CPU ainda é experimental: pode levar muito tempo e falhar por falta de RAM. Compare usando o mesmo modelo, prompt, seed, resolução, passos, sampler, estilos e LoRAs.
+          NOTAS
+          gh release create v2.5.10 "$asset" --repo "$GITHUB_REPOSITORY" --target "$TARGET" --title 'IDEAL Fooocus v2.5.10 — Modo CPU experimental' --notes-file notes.md
+          gh release view v2.5.10 --repo "$GITHUB_REPOSITORY" --json url,isDraft,assets
