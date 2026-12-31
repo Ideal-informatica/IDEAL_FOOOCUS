@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 from datetime import datetime, timedelta, timezone
 from itertools import count
 from pathlib import Path
@@ -66,6 +67,9 @@ class GenerationOutput:
         self.images = []
         self.html_entries = ''
         self.created_at = started.isoformat(timespec='seconds')
+        self.started_monotonic = time.monotonic()
+        mode = os.environ.get('IDEAL_EXECUTION_MODE')
+        self.execution_mode = mode if mode in ('CPU', 'GPU') else None
         self.prompt = prompt
         self.negative_prompt = negative_prompt
         (self.folder / 'prompt.txt').write_text(
@@ -85,6 +89,8 @@ class GenerationOutput:
 
     def record_image(self, filename, metadata, task):
         entry = dict(filename=filename, parameters={key: value for _, key, value in metadata})
+        if self.execution_mode is not None:
+            entry['elapsed_seconds_since_request'] = round(time.monotonic() - self.started_monotonic, 3)
         if task is not None:
             for key in ('positive', 'negative'):
                 if key in task:
@@ -95,6 +101,8 @@ class GenerationOutput:
     def _save_metadata(self):
         data = dict(created_at=self.created_at, timezone=TIMEZONE, prompt=self.prompt,
                     negative_prompt=self.negative_prompt, images=self.images)
+        if self.execution_mode is not None:
+            data['execution_mode'] = self.execution_mode
         payload = json.dumps(data, ensure_ascii=False, indent=2) + '\n'
         replace_text(self.folder / 'metadata.json', payload)
         if self.prompt_folder is not None:

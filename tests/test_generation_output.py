@@ -39,6 +39,7 @@ class TestGenerationOutput(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop('IDEAL_PROMPTS_PATH', None)
+        os.environ.pop('IDEAL_EXECUTION_MODE', None)
         self.img = np.zeros((3, 5, 3), dtype=np.uint8)
 
     def request(self):
@@ -177,3 +178,16 @@ class TestGenerationOutput(unittest.TestCase):
             output = self.request()
         self.assertIsNone(output.prompt_folder)
         self.assertEqual(output.relative_folder.as_posix(), 'Dia=31-12-2026/hora=12-20-35')
+
+    def test_execution_mode_and_elapsed_time_mirrored(self):
+        archive = self.root.parent / 'prompts'
+        for mode in ('CPU', 'GPU'):
+            with patch.dict(os.environ, {'IDEAL_EXECUTION_MODE': mode, 'IDEAL_PROMPTS_PATH': str(archive)}):
+                with patch('modules.generation_output.time.monotonic', side_effect=[10.0, 22.125]):
+                    output = self.request()
+                    log(self.img, [], generation=output)
+                metadata = json.loads((output.folder / 'metadata.json').read_text(encoding='utf-8'))
+                self.assertEqual(metadata['execution_mode'], mode)
+                self.assertEqual(metadata['images'][0]['elapsed_seconds_since_request'], 12.125)
+                self.assertEqual((output.folder / 'metadata.json').read_bytes(),
+                                 (output.prompt_folder / 'metadata.json').read_bytes())

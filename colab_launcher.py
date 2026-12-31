@@ -75,17 +75,77 @@ def local_proxy_exceptions(env):
     env["NO_PROXY"] = env["no_proxy"] = value
 
 
-def main(pasta_drive=""):
-    from google.colab import drive
+def normalize_mode(mode):
+    if mode not in ("GPU", "CPU"):
+        raise ValueError("MODO_EXECUCAO deve ser GPU ou CPU.")
+    return mode
 
-    if sys.version_info[:2] != (3, 12):
-        raise RuntimeError("Selecione o ambiente 2026.04 do Colab com Python 3.12 e GPU T4.")
-    subprocess.run([PYTHON, "-c", """
+
+def device_flags(mode):
+    if normalize_mode(mode) == "GPU":
+        return ["--always-high-vram", "--all-in-fp16"]
+    # Store UNet weights in FP16 to reduce RAM. Fooocus manually casts layers
+    # to FP32 for CPU inference (unet_manual_cast in model_management.py).
+    return ["--always-cpu", "--all-in-fp32", "--unet-in-fp16",
+            "--vae-in-cpu", "--disable-xformers", "--attention-pytorch"]
+
+
+def check_device(mode):
+    if normalize_mode(mode) == "GPU":
+        subprocess.run([PYTHON, "-c", """
 import torch
 if not torch.cuda.is_available():
-    raise RuntimeError("Selecione a GPU T4 no Colab.")
-print(torch.cuda.get_device_name(0))
+    raise RuntimeError("Selecione GPU T4 no Colab ou escolha CPU no modo de execução.")
+print("GPU:", torch.cuda.get_device_name(0))
 """], check=True, timeout=90)
+    else:
+        # No CUDA requirement or initialization in CPU mode.
+        subprocess.run([PYTHON, "-c", """
+import torch
+import platform
+import os
+x = torch.ones((32, 32), device="cpu")
+assert (x @ x)[0, 0].item() == 32
+print("CPU:", platform.processor() or platform.machine(), "| threads PyTorch:", torch.get_num_threads())
+try:
+    with open("/proc/meminfo") as file:
+        available = next(int(line.split()[1]) for line in file if line.startswith("MemAvailable:")) / 1024**2
+    print(f"RAM disponível: {available:.1f} GiB")
+    if available < 12:
+        print("Aviso: pouca RAM para SDXL em CPU. A geração pode encerrar por falta de memória.")
+except (OSError, StopIteration, ValueError):
+    pass
+"""], check=True, timeout=90, env=dict(os.environ, CUDA_VISIBLE_DEVICES=""))
+
+
+def configure_execution(env, mode, config):
+    env["IDEAL_EXECUTION_MODE"] = normalize_mode(mode)
+    if mode == "CPU":
+        # Keep CPU experimentation separate from the user's GPU configuration.
+        env.update(
+            CUDA_VISIBLE_DEVICES="",
+            config_path=str(config / "config_cpu.txt"),
+            config_example_path=str(config / "config_modification_tutorial_cpu.txt"),
+            default_image_number="1",
+            available_aspect_ratios='["512*512", "768*768", "1024*1024", "896*1152", "1152*896"]',
+            default_aspect_ratio="512*512",
+            default_overwrite_step="8",
+            default_sampler="dpmpp_2m_sde",
+        )
+    return env
+
+
+def main(pasta_drive="", modo_execucao="GPU"):
+    from google.colab import drive
+
+    mode = normalize_mode(modo_execucao)
+    if sys.version_info[:2] != (3, 12):
+        raise RuntimeError("Selecione o ambiente 2026.04 do Colab com Python 3.12.")
+    print(f"Modo de execução: {mode}", flush=True)
+    if mode == "CPU":
+        print("Modo experimental: SDXL pode levar muitos minutos por imagem e exigir mais RAM.")
+        print("Padrão de teste: Realistic, 1 imagem, 512×512, 8 passos; GPU permanece inalterada.")
+    check_device(mode)
 
     drive.mount("/content/drive")
     home = Path("/content/drive/MyDrive")
@@ -130,6 +190,7 @@ print(torch.cuda.get_device_name(0))
                config_example_path=str(config / "config_modification_tutorial.txt"),
                default_save_metadata_to_images="True", default_output_format="png",
                path_outputs=str(outputs), IDEAL_PROMPTS_PATH=str(prompts))
+    configure_execution(env, mode, config)
     local_proxy_exceptions(env)
     # O carregador nativo reutiliza os pesos já presentes no Drive.
     for name in ("checkpoints", "loras", "embeddings", "vae_approx", "vae", "upscale_models",
@@ -151,10 +212,10 @@ print(torch.cuda.get_device_name(0))
     print("Cada clique em Gerar cria uma pasta. Mantenha esta célula em execução.")
     # Inicialização original, sem autenticação adicional. O link é público.
     with tempfile.TemporaryDirectory(prefix="ideal-") as work:
-        command = [PYTHON, "-u", "-X", "faulthandler", "-c", "import launch", "--share", "--always-high-vram", "--all-in-fp16",
+        command = [PYTHON, "-u", "-X", "faulthandler", "-c", "import launch", "--share", *device_flags(mode),
                    "--disable-in-browser", "--disable-analytics", "--preset", "realistic",
                    "--output-path", str(outputs), "--temp-path", str(Path(work) / "temp")]
-        log_path = logs / f"{session}.log"
+        log_path = logs / f"{session}_{mode}.log"
         recent = deque(maxlen=60)
         with log_path.open("x", encoding="utf-8", buffering=1) as logfile:
             process = subprocess.Popen(command, cwd=repo, env=env, text=True, errors="replace",
@@ -187,4 +248,4 @@ print(torch.cuda.get_device_name(0))
 
 
 if __name__ == "__main__":
-    main(globals().get("PASTA_DRIVE", ""))
+    main(globals().get("PASTA_DRIVE", ""), globals().get("MODO_EXECUCAO", "GPU"))

@@ -2,7 +2,7 @@
 <img src="https://github.com/lllyasviel/Fooocus/assets/19834515/483fb86d-c9a2-4c20-997c-46dafc124f25">
 </div>
 
-# IDEAL Fooocus 2.5.9
+# IDEAL Fooocus 2.5.10
 
 [Abrir no Google Colab](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb) · [Guia em português](#colab)
 
@@ -117,12 +117,24 @@ See also the common problems and troubleshoots [here](troubleshoot.md).
 
 [![Abrir no Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb)
 
-1. Selecione GPU T4 e o ambiente 2026.04 com Python 3.12. Execute a célula única e autorize o Google Drive.
+1. Selecione o ambiente 2026.04 com Python 3.12. Use GPU T4 com `MODO_EXECUCAO=GPU` ou selecione CPU (sem acelerador) no Colab e `MODO_EXECUCAO=CPU` na célula. Execute e autorize o Google Drive.
 2. O notebook usa a pasta `Meu Drive/IDEAL_FOOOCUS` ou reutiliza `IDEAL_FOOOCUS_COLAB` se já existir. Se as duas existirem, prioriza a que já contém o Realistic. Em caso de empate usa `IDEAL_FOOOCUS`. O campo `PASTA_DRIVE` permite escolher manualmente.
 3. Abra o link do Gradio. O inicializador não cria senha nem exige login; se existir um `auth.json` local, o comportamento original do Fooocus é mantido. O link é público: mantenha-o privado.
 4. Clique em **Gerar**. Em **Histórico da geração**, abra o registro do lote. Também é possível consultar `log.html` no computador mantendo as imagens na mesma pasta.
 
 **Notebook permanente:** a partir da v2.5.7, salve uma cópia deste notebook uma única vez. A célula busca `colab_launcher.py` diretamente da branch `main` a cada execução, atualiza o código e lê `requirements_colab.txt`. As próximas melhorias devem ser publicadas no repositório, sem novas células ou notebooks. Reinicie a execução para receber atualizações. Cópias locais com alterações ou commits próprios são preservadas e uma nova cópia é usada, mantendo a biblioteca do Drive.
+
+### Modo CPU experimental (v2.5.10)
+
+Para usar o seletor `MODO_EXECUCAO`, atualize a célula permanente uma única vez. O notebook antigo continua compatível e usa GPU por padrão. As opções futuras de execução ficam no inicializador do GitHub.
+
+- **GPU:** mantém as configurações anteriores e exige uma GPU CUDA.
+- **CPU:** desativa a GPU no processo, usa o modo CPU nativo do Fooocus e reutiliza o Realistic e os mesmos modelos do Drive. O UNet armazena pesos em FP16 e converte para FP32 nos cálculos em CPU, reduzindo a RAM em relação ao armazenamento integral em FP32.
+- Começa com 1 imagem, 512×512, 8 passos, sampler `dpmpp_2m_sde` e VAE em CPU. Os controles ainda podem ser ajustados na interface. A qualidade neste teste de baixa resolução/passos não representa a qualidade normal de SDXL.
+- Configuração CPU independente em `config/config_cpu.txt`. Logs de sessão terminam em `_CPU.log` ou `_GPU.log`. O `metadata.json` identifica o modo e registra o tempo acumulado desde a criação do lote até cada imagem ser salva.
+- SDXL em CPU é experimental e pode ser muito lento ou esgotar a RAM da VM. Não há troca automática para CPU ao selecionar GPU.
+
+Para comparar tempos, use o mesmo prompt, seed, modelo, resolução, número de passos, sampler, estilos e LoRAs nos dois modos. Não espere imagens necessariamente idênticas entre CPU e GPU.
 
 Na v2.5.8, a inicialização do Colab aguarda uma resposta HTTP real do Gradio por até 180 segundos antes de carregar os modelos pesados. O link público continua sendo criado pelo Gradio, sem login adicional.
 

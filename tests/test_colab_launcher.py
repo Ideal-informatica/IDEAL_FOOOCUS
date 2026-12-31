@@ -7,7 +7,8 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from colab_launcher import git, prepare_repository, select_library
+from colab_launcher import (git, prepare_repository, select_library,
+                            normalize_mode, device_flags, check_device, configure_execution)
 
 
 class TestColabLauncher(unittest.TestCase):
@@ -61,6 +62,8 @@ class TestColabLauncher(unittest.TestCase):
         self.assertEqual(len(notebook['cells']), 1)
         self.assertIn('/main/colab_launcher.py', code)
         self.assertIn('runpy.run_path', code)
+        self.assertIn('MODO_EXECUCAO = "GPU" #@param ["GPU", "CPU"]', code)
+        self.assertIn('"MODO_EXECUCAO": MODO_EXECUCAO', code)
         self.assertNotIn('pip install', code)
         self.assertNotIn('drive.mount', code)
         self.assertNotIn('getpass', code)
@@ -70,6 +73,58 @@ class TestColabLauncher(unittest.TestCase):
                          if isinstance(node, ast.Constant) and isinstance(node.value, str)
                          and 'torch.cuda.is_available()' in node.value)
         compile(gpu_check, '<gpu check>', 'exec')
+
+
+    def test_gpu_flags_preserved(self):
+        self.assertEqual(device_flags("GPU"), ["--always-high-vram", "--all-in-fp16"])
+        env = {"config_path": "gpu.txt", "default_image_number": "2"}
+        configure_execution(env, "GPU", Path("config"))
+        self.assertEqual(env, {"config_path": "gpu.txt", "default_image_number": "2",
+                               "IDEAL_EXECUTION_MODE": "GPU"})
+
+    def test_cpu_flags_and_environment(self):
+        flags = device_flags("CPU")
+        for flag in ("--always-cpu", "--all-in-fp32", "--unet-in-fp16", "--vae-in-cpu",
+                     "--disable-xformers", "--attention-pytorch"):
+            self.assertIn(flag, flags)
+        self.assertNotIn("--always-high-vram", flags)
+        self.assertNotIn("--all-in-fp16", flags)
+        env = {"config_path": "gpu.txt", "default_image_number": "2", "CUDA_VISIBLE_DEVICES": "0"}
+        configure_execution(env, "CPU", Path("config"))
+        self.assertEqual(env["CUDA_VISIBLE_DEVICES"], "")
+        self.assertEqual(env["IDEAL_EXECUTION_MODE"], "CPU")
+        self.assertEqual(env["config_path"], "config/config_cpu.txt")
+        self.assertEqual(env["config_example_path"], "config/config_modification_tutorial_cpu.txt")
+        self.assertEqual(env["default_image_number"], "1")
+        self.assertEqual(env["default_aspect_ratio"], "512*512")
+        self.assertIn("512*512", json.loads(env["available_aspect_ratios"]))
+        self.assertEqual(env["default_overwrite_step"], "8")
+        self.assertEqual(env["default_sampler"], "dpmpp_2m_sde")
+
+    def test_cpu_preflight_does_not_require_cuda(self):
+        with patch("colab_launcher.subprocess.run") as run:
+            check_device("CPU")
+            args, kwargs = run.call_args
+            self.assertEqual(kwargs["env"]["CUDA_VISIBLE_DEVICES"], "")
+            self.assertNotIn("torch.cuda", args[0][-1])
+            self.assertIn('device="cpu"', args[0][-1])
+            compile(args[0][-1], "<cpu check>", "exec")
+
+    def test_gpu_preflight_still_requires_cuda(self):
+        with patch("colab_launcher.subprocess.run") as run:
+            check_device("GPU")
+            self.assertIn("torch.cuda.is_available()", run.call_args.args[0][-1])
+            self.assertNotIn("env", run.call_args.kwargs)
+        with self.assertRaises(ValueError):
+            normalize_mode("invalid")
+
+    def test_old_notebook_defaults_to_gpu(self):
+        tree = ast.parse(Path("colab_launcher.py").read_text())
+        footer = tree.body[-1]
+        launcher = Mock()
+        exec(compile(ast.Module(body=[footer], type_ignores=[]), "launcher.py", "exec"),
+             {"__name__": "__main__", "main": launcher, "PASTA_DRIVE": "IDEAL_FOOOCUS"})
+        launcher.assert_called_once_with("IDEAL_FOOOCUS", "GPU")
 
 
 class TestExpansionGuard(unittest.TestCase):

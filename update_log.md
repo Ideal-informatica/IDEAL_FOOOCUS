@@ -1,3 +1,10 @@
+# 2.5.10 · IDEAL Fooocus
+
+* Seletor GPU/CPU no formulário do Colab, com GPU por padrão e compatibilidade com o notebook anterior.
+* Modo CPU experimental sem requisito de CUDA, com parâmetros leves de teste e mesmo cache Realistic.
+* Configuração CPU separada e identificação de CPU/GPU e tempo de salvamento nos metadados/logs.
+* A única alteração do notebook é o novo seletor e o repasse do parâmetro ao inicializador do GitHub.
+
 # 2.5.9 · IDEAL Fooocus
 
 * Organiza as novas gerações em `outputs/Dia=DD-MM-AAAA/hora=HH-MM-SS/`, agrupando os lotes de um mesmo dia.
