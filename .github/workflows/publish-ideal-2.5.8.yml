@@ -1,0 +1,39 @@
+name: Publicar IDEAL Fooocus v2.5.8
+'on':
+  push:
+    branches:
+      - release/ideal-2.5.8
+permissions:
+  contents: write
+jobs:
+  publicar:
+    if: github.repository == 'Ideal-informatica/IDEAL_FOOOCUS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publicar hotfix da main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: '7b91c369c439051d717a0b00f6725dddc714467e'
+        shell: bash
+        run: |
+          set -euo pipefail
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v2.5.8" --jq '.[] | select(.ref == "refs/tags/v2.5.8") | .object.sha')
+          if [[ -n "$refs" && "$refs" != "$TARGET" ]]; then
+            echo 'A tag já aponta para outra revisão.'
+            exit 1
+          fi
+          cat > notes.md <<'NOTAS'
+          ## Correção de inicialização no Colab
+
+          - Aguarda resposta HTTP real do servidor local por até 180 segundos, com novas tentativas após timeout e falhas de conexão.
+          - Inicializa a interface web antes de começar o carregamento pesado do SDXL.
+          - Configura exceções de proxy locais e habilita diagnóstico de falhas nativas.
+          - Preserva modelos, prompts, imagens e configurações no Google Drive.
+
+          **O notebook da v2.5.7 permanece idêntico.** Reinicie a sessão do Colab e execute a mesma célula. Ela busca o inicializador atualizado do GitHub.
+
+          21 testes locais aprovados. O teste integral com GPU T4, Drive e túnel Gradio reais continua pendente.
+          NOTAS
+          gh release create v2.5.8 --repo "$GITHUB_REPOSITORY" --target "$TARGET" --title 'IDEAL Fooocus v2.5.8 — Correção inicialização Gradio' --notes-file notes.md
+          gh release view v2.5.8 --repo "$GITHUB_REPOSITORY" --json url,isDraft
