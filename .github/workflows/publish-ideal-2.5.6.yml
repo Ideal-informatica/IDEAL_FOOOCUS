@@ -1,0 +1,52 @@
+name: Publicar IDEAL Fooocus v2.5.6
+'on':
+  push:
+    branches:
+      - release/ideal-2.5.6
+permissions:
+  contents: write
+jobs:
+  publicar:
+    if: github.repository == 'Ideal-informatica/IDEAL_FOOOCUS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Conferir o notebook e publicar a revisão da main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: '65166884bb2ba3964b0ab867bab8a7e8353df65e'
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="IDEAL-Fooocus-Colab-v2.5.6.ipynb"
+          gh api "repos/$GITHUB_REPOSITORY/contents/fooocus_colab.ipynb?ref=$TARGET" --jq .content | base64 --decode > "$asset"
+          echo '88df353bb7d7bbe3088566d85e83da103acbf21f2eb7a88d6542871ccf27ed8e  IDEAL-Fooocus-Colab-v2.5.6.ipynb' | sha256sum --check
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v2.5.6" --jq '.[] | select(.ref == "refs/tags/v2.5.6") | .object.sha')
+          if [[ -n "$refs" && "$refs" != "$TARGET" ]]; then
+            echo 'A tag v2.5.6 já aponta para outra revisão.'
+            exit 1
+          fi
+          cat > notes.md <<'NOTAS'
+          ## Uma pasta por geração
+
+          Cada clique em **Gerar** cria uma pasta no horário de Brasília, como `31-12-2026-h=12-20-35`. Pedidos no mesmo segundo recebem sufixos como `_02`. As imagens do lote continuam na mesma pasta mesmo após a meia-noite.
+
+          - **prompt.txt** preserva os textos positivo e negativo.
+          - **metadata.json** registra os parâmetros de cada imagem, incluindo sementes, modelo e LoRAs quando disponíveis.
+          - **log.html** reúne as imagens e permite copiar os parâmetros. O link **Histórico da geração** abre o lote.
+          - A ampliação rápida usa a mesma regra. As imagens temporárias continuam fora do histórico.
+
+          ## Google Colab
+
+          [Abra o IDEAL Fooocus no Colab](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/v2.5.6/fooocus_colab.ipynb). O notebook usa o código da branch `main` da organização. Use GPU T4 e o ambiente 2026.04 com Python 3.12, autorize o Drive e execute a célula única. O preset inicial é Realistic. Para acessar o link compartilhado, entre como **ideal** com a senha temporária que você definiu na célula. Se houver um `auth.json` local, valem as credenciais dele.
+
+          O notebook aproveita a biblioteca `IDEAL_FOOOCUS` ou `IDEAL_FOOOCUS_COLAB`. As saídas antigas permanecem onde estavam.
+
+          Os testes locais cobriram lotes, pedidos simultâneos, horários, histórico, metadados e interrupção de gravação. A geração na GPU T4 com o Google Drive real ainda precisa de validação.
+
+          SHA-256 do notebook anexado
+
+          `88df353bb7d7bbe3088566d85e83da103acbf21f2eb7a88d6542871ccf27ed8e`
+          NOTAS
+          gh release create v2.5.6 "$asset" --repo "$GITHUB_REPOSITORY" --target "$TARGET" --title 'IDEAL Fooocus v2.5.6 — Uma pasta por geração' --notes-file notes.md
+          gh release view v2.5.6 --repo "$GITHUB_REPOSITORY" --json url,assets,isDraft --jq '{url, isDraft, arquivos:[.assets[].name]}'
