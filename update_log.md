@@ -1,3 +1,9 @@
+# 2.5.6 · IDEAL Fooocus
+
+* Cada clique em **Gerar** cria uma pasta com data brasileira e horário de São Paulo. Lotes simultâneos recebem nomes distintos.
+* O lote mantém imagens, prompts, parâmetros e histórico HTML juntos. A ampliação rápida também usa a pasta da tarefa.
+* O notebook de célula única usa este fork, o preset Realistic e o Google Drive. O acesso pelo link compartilhado exige uma senha.
+
 # [2.5.5](https://github.com/lllyasviel/Fooocus/releases/tag/v2.5.5)
 
 * Fix colab inpaint issue by moving an import statement

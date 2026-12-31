@@ -1,6 +1,7 @@
 import threading
 
 from extras.inpaint_mask import generate_mask_from_image, SAMOptions
+from modules.generation_output import GenerationOutput
 from modules.patch import PatchSettings, patch_settings, patch_all
 import modules.config
 
@@ -17,6 +18,7 @@ class AsyncTask:
         self.args = args.copy()
         self.yields = []
         self.results = []
+        self.output = None
         self.last_stop = False
         self.processing = False
 
@@ -157,6 +159,11 @@ class AsyncTask:
         self.should_enhance = self.enhance_checkbox and (self.enhance_uov_method != disabled.casefold() or len(self.enhance_ctrls) > 0)
         self.images_to_enhance_count = 0
         self.enhance_stats = {}
+
+        # One request may save many images, including upscale and enhancement passes.
+        if not args_manager.args.disable_image_log:
+            self.output = GenerationOutput(modules.config.path_outputs, self.prompt, self.negative_prompt)
+
 
 async_tasks = []
 
@@ -389,7 +396,8 @@ def worker():
             d.append(('Metadata Scheme', 'metadata_scheme',
                       async_task.metadata_scheme.value if async_task.save_metadata_to_images else async_task.save_metadata_to_images))
             d.append(('Version', 'version', 'Fooocus v' + fooocus_version.version))
-            img_paths.append(log(x, d, metadata_parser, async_task.output_format, task, persist_image))
+            img_paths.append(log(x, d, metadata_parser, async_task.output_format, task, persist_image,
+                                 generation=async_task.output))
 
         return img_paths
 
@@ -988,7 +996,8 @@ def worker():
                     progressbar(async_task, current_progress, 'Checking for NSFW content ...')
                     img = default_censor(img)
                 progressbar(async_task, current_progress, f'Saving image {current_task_id + 1}/{total_count} to system ...')
-                uov_image_path = log(img, d, output_format=async_task.output_format, persist_image=persist_image)
+                uov_image_path = log(img, d, output_format=async_task.output_format, persist_image=persist_image,
+                                     generation=async_task.output)
                 yield_result(async_task, uov_image_path, current_progress, async_task.black_out_nsfw, False,
                              do_not_show_finished_images=not show_intermediate_results or async_task.disable_intermediate_results)
                 return current_progress, img, prompt, negative_prompt
@@ -1183,7 +1192,8 @@ def worker():
                     progressbar(async_task, 100, 'Checking for NSFW content ...')
                     async_task.uov_input_image = default_censor(async_task.uov_input_image)
                 progressbar(async_task, 100, 'Saving image to system ...')
-                uov_input_image_path = log(async_task.uov_input_image, d, output_format=async_task.output_format)
+                uov_input_image_path = log(async_task.uov_input_image, d, output_format=async_task.output_format,
+                                           generation=async_task.output)
                 yield_result(async_task, uov_input_image_path, 100, async_task.black_out_nsfw, False,
                              do_not_show_finished_images=True)
                 return

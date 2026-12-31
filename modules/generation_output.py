@@ -1,0 +1,75 @@
+"""Files shared by the persisted images of a single Generate request."""
+
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from itertools import count
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from modules.flags import OutputFormat
+
+
+TIMEZONE = 'America/Sao_Paulo'
+try:
+    SAO_PAULO = ZoneInfo(TIMEZONE)
+except ZoneInfoNotFoundError:
+    # Some Windows installations have no IANA time zone database.
+    SAO_PAULO = timezone(timedelta(hours=-3))
+
+
+def replace_text(path: Path, text: str):
+    """Keep the previous complete index while writing an additional image."""
+    temporary = path.with_name(f'.{path.name}.tmp')
+    temporary.write_text(text, encoding='utf-8')
+    os.replace(temporary, path)
+
+
+class GenerationOutput:
+    """Owned by one AsyncTask. Never change the global output path."""
+
+    def __init__(self, root, prompt, negative_prompt, *, created_at=None):
+        started = (created_at or datetime.now(SAO_PAULO)).astimezone(SAO_PAULO)
+        stamp = started.strftime('%d-%m-%Y-h=%H-%M-%S')
+        root = Path(root).absolute()
+        root.mkdir(parents=True, exist_ok=True)
+        for number in count(1):
+            folder = root / (stamp if number == 1 else f'{stamp}_{number:02d}')
+            try:
+                folder.mkdir()
+            except FileExistsError:
+                continue
+            self.folder = folder
+            break
+
+        self.images = []
+        self.html_entries = ''
+        self.created_at = started.isoformat(timespec='seconds')
+        self.prompt = prompt
+        self.negative_prompt = negative_prompt
+        (self.folder / 'prompt.txt').write_text(
+            f'Prompt positivo\n{prompt}\n\nPrompt negativo\n{negative_prompt}\n', encoding='utf-8')
+        self._save_metadata()
+
+    @property
+    def history_path(self):
+        return self.folder / 'log.html'
+
+    def next_image(self, extension):
+        if extension not in OutputFormat.list():
+            raise ValueError(f'Unsupported output format: {extension}')
+        return self.folder / f'imagem_{len(self.images) + 1:03d}.{extension}'
+
+    def record_image(self, filename, metadata, task):
+        entry = dict(filename=filename, parameters={key: value for _, key, value in metadata})
+        if task is not None:
+            for key in ('positive', 'negative'):
+                if key in task:
+                    entry[key] = task[key]
+        self.images.append(entry)
+        self._save_metadata()
+
+    def _save_metadata(self):
+        data = dict(created_at=self.created_at, timezone=TIMEZONE, prompt=self.prompt,
+                    negative_prompt=self.negative_prompt, images=self.images)
+        replace_text(self.folder / 'metadata.json', json.dumps(data, ensure_ascii=False, indent=2) + '\n')

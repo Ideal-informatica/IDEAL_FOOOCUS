@@ -2,25 +2,31 @@
 <img src="https://github.com/lllyasviel/Fooocus/assets/19834515/483fb86d-c9a2-4c20-997c-46dafc124f25">
 </div>
 
-# Fooocus
+# IDEAL Fooocus 2.5.6
 
-[>>> Click Here to Install Fooocus <<<](#download)
+[Abrir no Google Colab](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb) · [Guia em português](#colab)
+
+Cada clique em **Gerar** reúne o lote em uma pasta própria, por exemplo `outputs/31-12-2026-h=12-20-35/`.
+O horário segue o fuso de São Paulo. Um novo pedido no mesmo segundo recebe o sufixo `_02`, `_03` e assim por diante.
+As pastas antigas permanecem onde estão.
+
+Esta edição da Ideal Informática mantém a tradução em andamento de [lokera/Fooocus](https://github.com/lokera/Fooocus) e tem como base o [Fooocus original](https://github.com/lllyasviel/Fooocus). Para usar esta edição, abra o [notebook](#colab) ou clone o repositório da organização.
+
+[Versões do IDEAL Fooocus](https://github.com/Ideal-informatica/IDEAL_FOOOCUS/releases) · [Instalação local](#download)
+
+## Sobre o projeto original
 
 Fooocus is an image generating software (based on [Gradio](https://www.gradio.app/) <a href='https://github.com/gradio-app/gradio'><img src='https://img.shields.io/github/stars/gradio-app/gradio'></a>).
 
 Fooocus presents a rethinking of image generator designs. The software is offline, open source, and free, while at the same time, similar to many online image generators like Midjourney, the manual tweaking is not needed, and users only need to focus on the prompts and images. Fooocus has also simplified the installation: between pressing "download" and generating the first image, the number of needed mouse clicks is strictly limited to less than 3. Minimal GPU memory requirement is 4GB (Nvidia).
 
-**Recently many fake websites exist on Google when you search “fooocus”. Do not trust those – here is the only official source of Fooocus.**
-
-# Project Status: Limited Long-Term Support (LTS) with Bug Fixes Only
+## Upstream project status
 
 The Fooocus project, built entirely on the **Stable Diffusion XL** architecture, is now in a state of limited long-term support (LTS) with bug fixes only. As the existing functionalities are considered as nearly free of programmartic issues (Thanks to [mashb1t](https://github.com/mashb1t)'s huge efforts), future updates will focus exclusively on addressing any bugs that may arise. 
 
 **There are no current plans to migrate to or incorporate newer model architectures.** However, this may change during time with the development of open-source community. For example, if the community converge to one single dominant method for image generation (which may really happen in half or one years given the current status), Fooocus may also migrate to that exact method.
 
 For those interested in utilizing newer models such as **Flux**, we recommend exploring alternative platforms such as [WebUI Forge](https://github.com/lllyasviel/stable-diffusion-webui-forge) (also from us), [ComfyUI/SwarmUI](https://github.com/comfyanonymous/ComfyUI). Additionally, several [excellent forks of Fooocus](https://github.com/lllyasviel/Fooocus?tab=readme-ov-file#forks) are available for experimentation.
-
-Again, recently many fake websites exist on Google when you search “fooocus”. Do **NOT** get Fooocus from those websites – this page is the only official source of Fooocus. We never have any website like such as “fooocus.com”, “fooocus.net”, “fooocus.co”, “fooocus.ai”, “fooocus.org”, “fooocus.pro”, “fooocus.one”. Those websites are ALL FAKE. **They have ABSOLUTLY no relationship to us. Fooocus is a 100% non-commercial offline open-source software.**
 
 # Features
 
@@ -59,9 +65,9 @@ Also, [click here to browse the advanced features.](https://github.com/lllyasvie
 
 ### Windows
 
-You can directly download Fooocus with:
+The Windows archive below is the upstream build. For the IDEAL edition with per-generation folders, use the [Colab notebook](#colab) or the [source code](https://github.com/Ideal-informatica/IDEAL_FOOOCUS).
 
-**[>>> Click here to download <<<](https://github.com/lllyasviel/Fooocus/releases/download/v2.5.0/Fooocus_win64_2-5-0.7z)**
+**[Download the original Fooocus for Windows](https://github.com/lllyasviel/Fooocus/releases/download/v2.5.0/Fooocus_win64_2-5-0.7z)**
 
 After you download the file, please uncompress it and then run the "run.bat".
 
@@ -109,27 +115,31 @@ See also the common problems and troubleshoots [here](troubleshoot.md).
 
 ### Colab
 
-(Last tested - 2024 Aug 12 by [mashb1t](https://github.com/mashb1t))
+[![Abrir no Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb)
 
-| Colab | Info
+1. Selecione GPU T4 e o ambiente 2026.04 com Python 3.12. Execute a célula única e autorize o Google Drive.
+2. O notebook usa a pasta `Meu Drive/IDEAL_FOOOCUS` ou reutiliza `IDEAL_FOOOCUS_COLAB` se já existir. Se as duas existirem, prioriza a que já contém o Realistic. Em caso de empate usa `IDEAL_FOOOCUS`. O campo `PASTA_DRIVE` permite escolher manualmente.
+3. Crie uma senha temporária quando o Colab pedir. Abra o link do Gradio e entre como `ideal` com essa senha. Se você já tem um `auth.json` local, use as credenciais dele. Mantenha o link e a senha em privado.
+4. Clique em **Gerar**. Em **Histórico da geração**, abra o registro do lote. Também é possível consultar `log.html` no computador mantendo as imagens na mesma pasta.
+
+O notebook inicia o preset **Realistic** do repositório `Ideal-informatica/IDEAL_FOOOCUS` e reutiliza os modelos de `models/` no Drive. Em uma VM nova, rode a mesma célula. A configuração fica em `config/` e os registros da sessão em `logs/`. A medição do espaço considera a pasta do projeto. O aviso a partir de 24 GB serve para quem reservou 30 GB.
+
+Em `outputs/`, cada pedido cria sua pasta no formato `DD-MM-AAAA-h=HH-MM-SS`, mesmo com o mesmo texto. Cada lote mantém o horário inicial até terminar, inclusive se passar da meia-noite.
+
+| Arquivo | Conteúdo |
 | --- | --- |
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/lllyasviel/Fooocus/blob/main/fooocus_colab.ipynb) | Fooocus Official
+| `imagem_001.png`, `imagem_002.png`… | Imagens na ordem de salvamento e no formato escolhido na interface. O Colab usa PNG com metadados por padrão. |
+| `prompt.txt` | Textos positivo e negativo originais, inclusive quebras de linha. |
+| `metadata.json` | Data com fuso e parâmetros por imagem, como seed, modelo e LoRAs quando disponíveis. |
+| `log.html` | Histórico visual com links relativos e opção de copiar os parâmetros. |
 
-In Colab, you can modify the last line to `!python entry_with_update.py --share --always-high-vram` or `!python entry_with_update.py --share --always-high-vram --preset anime` or `!python entry_with_update.py --share --always-high-vram --preset realistic` for Fooocus Default/Anime/Realistic Edition.
-
-You can also change the preset in the UI. Please be aware that this may lead to timeouts after 60 seconds. If this is the case, please wait until the download has finished, change the preset to initial and back to the one you've selected or reload the page.
-
-Note that this Colab will disable refiner by default because Colab free's resources are relatively limited (and some "big" features like image prompt may cause free-tier Colab to disconnect). We make sure that basic text-to-image is always working on free-tier Colab.
-
-Using `--always-high-vram` shifts resource allocation from RAM to VRAM and achieves the overall best balance between performance, flexibility and stability on the default T4 instance. Please find more information [here](https://github.com/lllyasviel/Fooocus/pull/1710#issuecomment-1989185346).
-
-Thanks to [camenduru](https://github.com/camenduru) for the template!
+Os textos são gravados ao criar a tarefa. O índice e o histórico são atualizados a cada imagem salva. Uma interrupção pode deixar o último arquivo incompleto. Se o pedido parar antes da primeira imagem, a pasta terá apenas os textos e o índice. As imagens intermediárias marcadas como temporárias ficam fora do histórico. A opção `--disable-image-log` desativa a gravação do lote.
 
 ### Linux (Using Anaconda)
 
 If you want to use Anaconda/Miniconda, you can
 
-    git clone https://github.com/lllyasviel/Fooocus.git
+    git clone https://github.com/Ideal-informatica/IDEAL_FOOOCUS.git Fooocus
     cd Fooocus
     conda env create -f environment.yaml
     conda activate fooocus
@@ -151,7 +161,7 @@ Use `python entry_with_update.py --preset anime` or `python entry_with_update.py
 
 Your Linux needs to have **Python 3.10** installed, and let's say your Python can be called with the command **python3** with your venv system working; you can
 
-    git clone https://github.com/lllyasviel/Fooocus.git
+    git clone https://github.com/Ideal-informatica/IDEAL_FOOOCUS.git Fooocus
     cd Fooocus
     python3 -m venv fooocus_env
     source fooocus_env/bin/activate
@@ -173,7 +183,7 @@ Use `python entry_with_update.py --preset anime` or `python entry_with_update.py
 
 If you know what you are doing, and your Linux already has **Python 3.10** installed, and your Python can be called with the command **python3** (and Pip with **pip3**), you can
 
-    git clone https://github.com/lllyasviel/Fooocus.git
+    git clone https://github.com/Ideal-informatica/IDEAL_FOOOCUS.git Fooocus
     cd Fooocus
     pip3 install -r requirements_versions.txt
 
@@ -226,7 +236,7 @@ Mac is not intensively tested. Below is an unofficial guideline for using Mac. Y
 You can install Fooocus on Apple Mac silicon (M1 or M2) with macOS 'Catalina' or a newer version. Fooocus runs on Apple silicon computers via [PyTorch](https://pytorch.org/get-started/locally/) MPS device acceleration. Mac Silicon computers don't come with a dedicated graphics card, resulting in significantly longer image processing times compared to computers with dedicated graphics cards.
 
 1. Install the conda package manager and pytorch nightly. Read the [Accelerated PyTorch training on Mac](https://developer.apple.com/metal/pytorch/) Apple Developer guide for instructions. Make sure pytorch recognizes your MPS device.
-1. Open the macOS Terminal app and clone this repository with `git clone https://github.com/lllyasviel/Fooocus.git`.
+1. Open the macOS Terminal app and clone this repository with `git clone https://github.com/Ideal-informatica/IDEAL_FOOOCUS.git Fooocus`.
 1. Change to the new Fooocus directory, `cd Fooocus`.
 1. Create a new conda environment, `conda env create -f environment.yaml`.
 1. Activate your new conda environment, `conda activate fooocus`.
