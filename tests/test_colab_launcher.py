@@ -95,11 +95,21 @@ class TestColabLauncher(unittest.TestCase):
         self.assertEqual(env["IDEAL_EXECUTION_MODE"], "CPU")
         self.assertEqual(env["config_path"], "config/config_cpu.txt")
         self.assertEqual(env["config_example_path"], "config/config_modification_tutorial_cpu.txt")
-        self.assertEqual(env["default_image_number"], "1")
-        self.assertEqual(env["default_aspect_ratio"], "512*512")
-        self.assertIn("512*512", json.loads(env["available_aspect_ratios"]))
-        self.assertEqual(env["default_overwrite_step"], "8")
-        self.assertEqual(env["default_sampler"], "dpmpp_2m_sde")
+        self.assertEqual(env["default_image_number"], "2")
+        for key in ("default_aspect_ratio", "available_aspect_ratios",
+                    "default_overwrite_step", "default_sampler", "default_performance",
+                    "default_max_image_number"):
+            self.assertNotIn(key, env)
+
+    def test_cpu_preserves_user_quality_and_advanced_settings(self):
+        settings = {"default_image_number": "12", "default_aspect_ratio": "1024*1024",
+                    "available_aspect_ratios": '["1024*1024","1152*896"]',
+                    "default_overwrite_step": "-1", "default_sampler": "dpmpp_2m_sde_gpu",
+                    "default_performance": "Quality", "default_styles": '["Fooocus V2"]'}
+        env = dict(settings)
+        configure_execution(env, "CPU", Path("config"))
+        self.assertEqual({key: env[key] for key in settings}, settings)
+
 
     def test_cpu_preflight_does_not_require_cuda(self):
         with patch("colab_launcher.subprocess.run") as run:

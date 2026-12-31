@@ -221,6 +221,10 @@ def clear_all_caches():
 @torch.no_grad()
 @torch.inference_mode()
 def prepare_text_encoder(async_call=True):
+    if os.environ.get('IDEAL_EXECUTION_MODE') == 'CPU':
+        # CLIP loads its patcher in encode_from_tokens(); no speculative model load.
+        # GPT-2 is initialized only if expansion is actually selected.
+        return
     if async_call:
         # TODO: make sure that this is always called in an async way so that users cannot feel it.
         pass
@@ -259,7 +263,7 @@ def refresh_everything(refiner_model_name, base_model_name, loras,
     final_refiner_unet = model_refiner.unet_with_lora
     final_refiner_vae = model_refiner.vae
 
-    if final_expansion is None:
+    if final_expansion is None and os.environ.get('IDEAL_EXECUTION_MODE') != 'CPU':
         final_expansion = FooocusExpansion()
 
     prepare_text_encoder(async_call=True)
@@ -267,12 +271,24 @@ def refresh_everything(refiner_model_name, base_model_name, loras,
     return
 
 
-refresh_everything(
-    refiner_model_name=modules.config.default_refiner_model_name,
-    base_model_name=modules.config.default_base_model_name,
-    loras=get_enabled_loras(modules.config.default_loras),
-    vae_name=modules.config.default_vae,
-)
+@torch.no_grad()
+@torch.inference_mode()
+def expand_prompt(prompt, seed):
+    global final_expansion
+    if final_expansion is None:
+        final_expansion = FooocusExpansion()
+    return final_expansion(prompt, seed)
+
+
+if os.environ.get('IDEAL_EXECUTION_MODE') == 'CPU':
+    print('[IDEAL] CPU: modelos serão carregados ao gerar, conforme as opções escolhidas.', flush=True)
+else:
+    refresh_everything(
+        refiner_model_name=modules.config.default_refiner_model_name,
+        base_model_name=modules.config.default_base_model_name,
+        loras=get_enabled_loras(modules.config.default_loras),
+        vae_name=modules.config.default_vae,
+    )
 
 
 @torch.no_grad()

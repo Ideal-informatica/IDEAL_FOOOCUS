@@ -2,7 +2,7 @@
 <img src="https://github.com/lllyasviel/Fooocus/assets/19834515/483fb86d-c9a2-4c20-997c-46dafc124f25">
 </div>
 
-# IDEAL Fooocus 2.5.10
+# IDEAL Fooocus 2.5.11
 
 [Abrir no Google Colab](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb) · [Guia em português](#colab)
 
@@ -124,15 +124,16 @@ See also the common problems and troubleshoots [here](troubleshoot.md).
 
 **Notebook permanente:** a partir da v2.5.7, salve uma cópia deste notebook uma única vez. A célula busca `colab_launcher.py` diretamente da branch `main` a cada execução, atualiza o código e lê `requirements_colab.txt`. As próximas melhorias devem ser publicadas no repositório, sem novas células ou notebooks. Reinicie a execução para receber atualizações. Cópias locais com alterações ou commits próprios são preservadas e uma nova cópia é usada, mantendo a biblioteca do Drive.
 
-### Modo CPU experimental (v2.5.10)
+### Modo CPU experimental
 
 Para usar o seletor `MODO_EXECUCAO`, atualize a célula permanente uma única vez. O notebook antigo continua compatível e usa GPU por padrão. As opções futuras de execução ficam no inicializador do GitHub.
 
 - **GPU:** mantém as configurações anteriores e exige uma GPU CUDA.
 - **CPU:** desativa a GPU no processo, usa o modo CPU nativo do Fooocus e reutiliza o Realistic e os mesmos modelos do Drive. O UNet armazena pesos em FP16 e converte para FP32 nos cálculos em CPU, reduzindo a RAM em relação ao armazenamento integral em FP32.
-- Começa com 1 imagem, 512×512, 8 passos, sampler `dpmpp_2m_sde` e VAE em CPU. Os controles ainda podem ser ajustados na interface. A qualidade neste teste de baixa resolução/passos não representa a qualidade normal de SDXL.
+- A partir da v2.5.11, o inicializador não impõe resolução, número de imagens, passos, sampler ou modo de qualidade. Usa os mesmos padrões nativos do preset e mantém as opções avançadas disponíveis.
+- No modo CPU, os modelos são carregados conforme a geração solicitada. CLIP é carregado ao codificar texto; GPT-2 é inicializado apenas se a expansão Fooocus V2 for utilizada. Isso evita o pré-carregamento que pode pressionar a RAM ao abrir a interface.
 - Configuração CPU independente em `config/config_cpu.txt`. Logs de sessão terminam em `_CPU.log` ou `_GPU.log`. O `metadata.json` identifica o modo e registra o tempo acumulado desde a criação do lote até cada imagem ser salva.
-- SDXL em CPU é experimental e pode ser muito lento ou esgotar a RAM da VM. Não há troca automática para CPU ao selecionar GPU.
+- SDXL em CPU é experimental e pode ser muito lento ou esgotar a RAM da VM. Um encerramento com código -9 indica SIGKILL e pode estar associado à falta de memória. O carregamento sob demanda não garante que todos os modelos caibam na RAM disponível. Não há troca automática para CPU ao selecionar GPU.
 
 Para comparar tempos, use o mesmo prompt, seed, modelo, resolução, número de passos, sampler, estilos e LoRAs nos dois modos. Não espere imagens necessariamente idênticas entre CPU e GPU.
 

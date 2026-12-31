@@ -126,11 +126,6 @@ def configure_execution(env, mode, config):
             CUDA_VISIBLE_DEVICES="",
             config_path=str(config / "config_cpu.txt"),
             config_example_path=str(config / "config_modification_tutorial_cpu.txt"),
-            default_image_number="1",
-            available_aspect_ratios='["512*512", "768*768", "1024*1024", "896*1152", "1152*896"]',
-            default_aspect_ratio="512*512",
-            default_overwrite_step="8",
-            default_sampler="dpmpp_2m_sde",
         )
     return env
 
@@ -144,7 +139,7 @@ def main(pasta_drive="", modo_execucao="GPU"):
     print(f"Modo de execução: {mode}", flush=True)
     if mode == "CPU":
         print("Modo experimental: SDXL pode levar muitos minutos por imagem e exigir mais RAM.")
-        print("Padrão de teste: Realistic, 1 imagem, 512×512, 8 passos; GPU permanece inalterada.")
+        print("Modo CPU sem restrições adicionais de geração. Escolha qualidade, resolução, passos e demais parâmetros na interface.")
     check_device(mode)
 
     drive.mount("/content/drive")
@@ -233,6 +228,10 @@ def main(pasta_drive="", modo_execucao="GPU"):
                 if code:
                     print(f"\n[ERRO] Código de saída: {code} | Log: {log_path}")
                     print("".join(recent))
+                    if code == -9:
+                        print("[IDEAL] O processo recebeu SIGKILL (-9). "
+                              "Isso pode ocorrer por falta de RAM ou encerramento externo da VM. "
+                              "Confira a memória da sessão do Colab.")
                     if code == -11:
                         print("[IDEAL] O processo encerrou com SIGSEGV. "
                               "Reinicie a sessão do Colab antes de tentar novamente.")

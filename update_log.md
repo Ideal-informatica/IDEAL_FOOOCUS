@@ -1,3 +1,10 @@
+# 2.5.11 · IDEAL Fooocus
+
+* Modo CPU sem restrições adicionais: mantém todos os parâmetros nativos de qualidade, resolução, quantidade, passos e sampler.
+* Carregamento sob demanda no CPU: não pré-carrega SDXL, CLIP e GPT-2 na abertura da interface. A expansão permanece disponível quando selecionada.
+* Melhor diagnóstico do código de saída -9 (SIGKILL).
+* Notebook permanente e armazenamento do Drive inalterados.
+
 # 2.5.10 · IDEAL Fooocus
 
 * Seletor GPU/CPU no formulário do Colab, com GPU por padrão e compatibilidade com o notebook anterior.
