@@ -96,24 +96,31 @@ class FooocusExpansion:
         if prompt == '':
             return ''
 
+        original_prompt = prompt
+        prompt = safe_str(prompt) + ','
+        tokenized_kwargs = self.tokenizer(prompt, return_tensors="pt", verbose=False)
+        current_token_length = int(tokenized_kwargs.data['input_ids'].shape[1])
+        max_token_length = 75 * int(math.ceil(float(current_token_length) / 75.0))
+        max_new_tokens = max_token_length - current_token_length
+        context_limit = int(self.model.config.max_position_embeddings)
+
+        if current_token_length > context_limit or max_token_length > context_limit:
+            print(f'[Fooocus] Expansão V2 ignorada: {current_token_length} tokens, '
+                  f'contexto necessário {max_token_length}, limite {context_limit}. '
+                  'Prompt original preservado.')
+            return original_prompt
+
+        if max_new_tokens == 0:
+            return prompt[:-1]
+
         if self.patcher.current_device != self.patcher.load_device:
             print('Fooocus Expansion loaded by itself.')
             model_management.load_model_gpu(self.patcher)
 
         seed = int(seed) % SEED_LIMIT_NUMPY
         set_seed(seed)
-        prompt = safe_str(prompt) + ','
-
-        tokenized_kwargs = self.tokenizer(prompt, return_tensors="pt")
         tokenized_kwargs.data['input_ids'] = tokenized_kwargs.data['input_ids'].to(self.patcher.load_device)
         tokenized_kwargs.data['attention_mask'] = tokenized_kwargs.data['attention_mask'].to(self.patcher.load_device)
-
-        current_token_length = int(tokenized_kwargs.data['input_ids'].shape[1])
-        max_token_length = 75 * int(math.ceil(float(current_token_length) / 75.0))
-        max_new_tokens = max_token_length - current_token_length
-
-        if max_new_tokens == 0:
-            return prompt[:-1]
 
         # https://huggingface.co/blog/introducing-csearch
         # https://huggingface.co/docs/transformers/generation_strategies
