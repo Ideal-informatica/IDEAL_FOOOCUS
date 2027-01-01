@@ -2,6 +2,7 @@
 import os
 from collections import deque
 import shutil
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -213,9 +214,19 @@ def main(pasta_drive="", modo_execucao="GPU"):
         log_path = logs / f"{session}_{mode}.log"
         recent = deque(maxlen=60)
         with log_path.open("x", encoding="utf-8", buffering=1) as logfile:
+            monitor = None
+            if mode == "CPU":
+                try:
+                    Monitor = runpy.run_path(str(repo / "colab_diagnostics.py"))["MemoryMonitor"]
+                    monitor = Monitor(logs / f"{session}_CPU_diagnostico.jsonl")
+                    print("Diagnóstico de memória:", monitor.filename)
+                except (OSError, KeyError) as exc:
+                    print("[IDEAL] Diagnóstico indisponível:", exc)
             process = subprocess.Popen(command, cwd=repo, env=env, text=True, errors="replace",
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             try:
+                if monitor is not None:
+                    monitor.start(process.pid)
                 for line in process.stdout:
                     print(line, end="", flush=True)
                     if "gradio.live" not in line:
@@ -244,6 +255,8 @@ def main(pasta_drive="", modo_execucao="GPU"):
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait()
+                if monitor is not None:
+                    monitor.finish(process.returncode)
 
 
 if __name__ == "__main__":

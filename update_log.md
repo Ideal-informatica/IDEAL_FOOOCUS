@@ -1,3 +1,9 @@
+# 2.5.12 · IDEAL Fooocus
+
+* Diagnóstico de memória em CPU com amostras persistentes, pico RSS observado, limites e eventos OOM do sistema quando acessíveis.
+* Registra o código de saída e distingue SIGKILL com indício de OOM de SIGKILL sem causa confirmada.
+* Mantém todos os controles de qualidade, modo GPU e notebook inalterados.
+
 # 2.5.11 · IDEAL Fooocus
 
 * Modo CPU sem restrições adicionais: mantém todos os parâmetros nativos de qualidade, resolução, quantidade, passos e sampler.

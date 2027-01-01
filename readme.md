@@ -2,7 +2,7 @@
 <img src="https://github.com/lllyasviel/Fooocus/assets/19834515/483fb86d-c9a2-4c20-997c-46dafc124f25">
 </div>
 
-# IDEAL Fooocus 2.5.11
+# IDEAL Fooocus 2.5.12
 
 [Abrir no Google Colab](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb) · [Guia em português](#colab)
 
@@ -134,6 +134,8 @@ Para usar o seletor `MODO_EXECUCAO`, atualize a célula permanente uma única ve
 - No modo CPU, os modelos são carregados conforme a geração solicitada. CLIP é carregado ao codificar texto; GPT-2 é inicializado apenas se a expansão Fooocus V2 for utilizada. Isso evita o pré-carregamento que pode pressionar a RAM ao abrir a interface.
 - Configuração CPU independente em `config/config_cpu.txt`. Logs de sessão terminam em `_CPU.log` ou `_GPU.log`. O `metadata.json` identifica o modo e registra o tempo acumulado desde a criação do lote até cada imagem ser salva.
 - SDXL em CPU é experimental e pode ser muito lento ou esgotar a RAM da VM. Um encerramento com código -9 indica SIGKILL e pode estar associado à falta de memória. O carregamento sob demanda não garante que todos os modelos caibam na RAM disponível. Não há troca automática para CPU ao selecionar GPU.
+
+No modo CPU, a v2.5.12 grava um arquivo `logs/*_CPU_diagnostico.jsonl` com amostras de RAM, pico RSS observado, limite e pico do cgroup quando disponíveis e variações dos contadores de OOM. O código -9, sozinho, não confirma falta de memória. O pico do cgroup é cumulativo desde a criação do grupo; o arquivo também registra a medida inicial. Se os contadores não estiverem acessíveis, o diagnóstico informa a limitação. Nenhum parâmetro da geração é alterado.
 
 Para comparar tempos, use o mesmo prompt, seed, modelo, resolução, número de passos, sampler, estilos e LoRAs nos dois modos. Não espere imagens necessariamente idênticas entre CPU e GPU.
 
