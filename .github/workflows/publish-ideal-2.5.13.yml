@@ -1,0 +1,37 @@
+name: Publicar IDEAL Fooocus v2.5.13
+'on':
+  push:
+    branches:
+      - release/ideal-2.5.13
+permissions:
+  contents: write
+jobs:
+  publicar:
+    if: github.repository == 'Ideal-informatica/IDEAL_FOOOCUS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publicar versão da main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: 'b5c77a17d8d65ce8f2bb889fb0453b3ac0142cdd'
+        shell: bash
+        run: |
+          set -euo pipefail
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v2.5.13" --jq '.[] | select(.ref == "refs/tags/v2.5.13") | .object.sha')
+          if [[ -n "$refs" && "$refs" != "$TARGET" ]]; then
+            echo 'A tag já aponta para outra revisão.'
+            exit 1
+          fi
+          cat > notes.md <<'NOTAS'
+          ## Uso de disco local para reduzir picos de RAM em CPU
+
+          - Armazena cópias originais dos pesos alterados por LoRAs em arquivos temporários no disco da VM, sem consumir a cota do Google Drive.
+          - Restaura os pesos sem mudar dtype e libera GPT-2 depois de processar os prompts.
+          - Mantém a configuração de qualidade, GPU e notebook permanente.
+          - Pode aumentar o tempo de troca de modelos e exigir vários GiB de disco local.
+
+          44 testes locais aprovados; 1 teste de tensores reais ignorado por falta de PyTorch/safetensors neste ambiente. A geração completa e a economia efetiva de RAM ainda precisam ser confirmadas no Colab. Não há limite artificial de RAM.
+          NOTAS
+          gh release create v2.5.13 --repo "$GITHUB_REPOSITORY" --target "$TARGET" --title 'IDEAL Fooocus v2.5.13 — Economia de RAM no CPU' --notes-file notes.md
+          gh release view v2.5.13 --repo "$GITHUB_REPOSITORY" --json url,isDraft
