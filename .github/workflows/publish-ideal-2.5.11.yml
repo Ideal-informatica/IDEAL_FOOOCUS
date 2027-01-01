@@ -1,0 +1,40 @@
+name: Publicar IDEAL Fooocus v2.5.11
+'on':
+  push:
+    branches:
+      - release/ideal-2.5.11
+permissions:
+  contents: write
+jobs:
+  publicar:
+    if: github.repository == 'Ideal-informatica/IDEAL_FOOOCUS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publicar versão da main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: '61c7dbf000aae8cb403de67e2edbc13af1427639'
+        shell: bash
+        run: |
+          set -euo pipefail
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v2.5.11" --jq '.[] | select(.ref == "refs/tags/v2.5.11") | .object.sha')
+          if [[ -n "$refs" && "$refs" != "$TARGET" ]]; then
+            echo 'A tag já aponta para outra revisão.'
+            exit 1
+          fi
+          cat > notes.md <<'NOTAS'
+          ## CPU sem restrições adicionais
+
+          - Remove as substituições de resolução, passos, quantidade de imagens e sampler do inicializador CPU. Mantém Quality, Speed, Extreme Speed, Lightning e Hyper-SD e os parâmetros avançados nativos.
+          - Adia o carregamento de SDXL até a geração selecionada e inicializa GPT-2 somente quando a expansão é usada. CLIP carrega seu patcher no momento da codificação.
+          - Mantém a otimização de armazenamento FP16 do UNet e os cálculos CPU em FP32.
+          - Explica o código -9 (SIGKILL), que pode ocorrer por falta de RAM ou encerramento externo.
+          - Preserva configuração CPU separada, cache compartilhado, imagens e prompts. GPU permanece inalterada.
+
+          **O notebook permanente v2.5.10 permanece idêntico.** Basta reiniciar a sessão e executar a mesma célula com MODO_EXECUCAO=CPU.
+
+          35 testes locais aprovados. A alteração remove pré-carregamento desnecessário, mas não garante geração em qualquer quantidade de RAM; a validação integral deve ocorrer no Colab.
+          NOTAS
+          gh release create v2.5.11 --repo "$GITHUB_REPOSITORY" --target "$TARGET" --title 'IDEAL Fooocus v2.5.11 — CPU sem restrições adicionais' --notes-file notes.md
+          gh release view v2.5.11 --repo "$GITHUB_REPOSITORY" --json url,isDraft
