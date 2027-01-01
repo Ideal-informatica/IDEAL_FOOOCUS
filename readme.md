@@ -2,7 +2,7 @@
 <img src="https://github.com/lllyasviel/Fooocus/assets/19834515/483fb86d-c9a2-4c20-997c-46dafc124f25">
 </div>
 
-# IDEAL Fooocus 2.5.12
+# IDEAL Fooocus 2.5.13
 
 [Abrir no Google Colab](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb) · [Guia em português](#colab)
 
@@ -125,6 +125,8 @@ See also the common problems and troubleshoots [here](troubleshoot.md).
 **Notebook permanente:** a partir da v2.5.7, salve uma cópia deste notebook uma única vez. A célula busca `colab_launcher.py` diretamente da branch `main` a cada execução, atualiza o código e lê `requirements_colab.txt`. As próximas melhorias devem ser publicadas no repositório, sem novas células ou notebooks. Reinicie a execução para receber atualizações. Cópias locais com alterações ou commits próprios são preservadas e uma nova cópia é usada, mantendo a biblioteca do Drive.
 
 ### Modo CPU experimental
+
+A versão 2.5.13 reduz a pressão de RAM no modo CPU: os pesos originais alterados por LoRAs são preservados em arquivos temporários no disco local da VM (sem ocupar o Google Drive) e restaurados quando o modelo é descarregado. A expansão GPT-2 é liberada depois do processamento dos prompts. Isso pode aumentar o tempo de troca de modelos e exigir vários GiB de espaço local, mas não altera os parâmetros de qualidade nem muda a precisão dos pesos. O modo GPU permanece inalterado. A redução de memória depende dos modelos/LoRAs e não garante que SDXL caiba na RAM do Colab.
 
 Para usar o seletor `MODO_EXECUCAO`, atualize a célula permanente uma única vez. O notebook antigo continua compatível e usa GPU por padrão. As opções futuras de execução ficam no inicializador do GitHub.
 

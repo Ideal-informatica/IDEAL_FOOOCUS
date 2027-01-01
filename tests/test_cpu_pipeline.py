@@ -86,3 +86,23 @@ class TestCPUOnDemand(unittest.TestCase):
             exec(code, scope)
         scope['refresh_everything'].assert_called_once_with(refiner_model_name='None',
                          base_model_name='realistic', loras=[], vae_name='None')
+
+    def test_cpu_release_expansion_only_after_prompt_processing(self):
+        management = Mock()
+        expansion = Mock()
+        collector = Mock()
+        scope = dict(os=os, gc=collector, final_expansion=expansion,
+                     ldm_patched=SimpleNamespace(modules=SimpleNamespace(model_management=management)))
+        release = load_function('release_expansion', scope)
+        with patch.dict(os.environ, {'IDEAL_EXECUTION_MODE': 'GPU'}):
+            release()
+        management.unload_model_clones.assert_not_called()
+        self.assertIs(scope['final_expansion'], expansion)
+        with patch.dict(os.environ, {'IDEAL_EXECUTION_MODE': 'CPU'}):
+            release()
+            release()
+        management.unload_model_clones.assert_called_once_with(expansion.patcher)
+        collector.collect.assert_called_once()
+        self.assertIsNone(scope['final_expansion'])
+        self.assertIn('finally:\n                pipeline.release_expansion()',
+                      Path('modules/async_worker.py').read_text())

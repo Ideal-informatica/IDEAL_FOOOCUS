@@ -207,7 +207,12 @@ def main(pasta_drive="", modo_execucao="GPU"):
     print("Atenção: o link Gradio é público. Compartilhe-o apenas com pessoas de confiança.")
     print("Cada clique em Gerar cria uma pasta. Mantenha esta célula em execução.")
     # Inicialização original, sem autenticação adicional. O link é público.
-    with tempfile.TemporaryDirectory(prefix="ideal-") as work:
+    with tempfile.TemporaryDirectory(prefix="ideal-", dir="/content" if mode == "CPU" else None) as work:
+        if mode == "CPU":
+            env["IDEAL_CPU_BACKUP_DIR"] = str(Path(work) / "weight_backups")
+            free_gib = shutil.disk_usage(work).free / 1024**3
+            print(f"[IDEAL] Backups temporários das LoRAs em disco local: {free_gib:.1f} GiB livres.",
+                  flush=True)
         command = [PYTHON, "-u", "-X", "faulthandler", "-c", "import launch", "--share", *device_flags(mode),
                    "--disable-in-browser", "--disable-analytics", "--preset", "realistic",
                    "--output-path", str(outputs), "--temp-path", str(Path(work) / "temp")]

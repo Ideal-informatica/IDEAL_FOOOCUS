@@ -4,6 +4,7 @@ import inspect
 
 import ldm_patched.modules.utils
 import ldm_patched.modules.model_management
+from ldm_patched.modules.cpu_weight_backup import DiskWeightBackup, new_cpu_backup
 
 class ModelPatcher:
     def __init__(self, model, load_device, offload_device, size=0, current_device=None, weight_inplace_update=False):
@@ -182,18 +183,25 @@ class ModelPatcher:
             setattr(self.model, k, self.object_patches[k])
 
         if patch_weights:
+            if self.patches and not self.backup.keys():
+                if not isinstance(self.backup, DiskWeightBackup):
+                    self.backup = new_cpu_backup(self.load_device, self.offload_device)
+            disk_backup = isinstance(self.backup, DiskWeightBackup)
             model_sd = self.model_state_dict()
             for key in self.patches:
                 if key not in model_sd:
                     print("could not patch. key doesn't exist in model:", key)
                     continue
 
-                weight = model_sd[key]
+                # In CPU mode, do not retain a second reference to every
+                # original tensor in the state_dict during the LoRA merge.
+                weight = model_sd.pop(key) if disk_backup else model_sd[key]
 
                 inplace_update = self.weight_inplace_update
 
                 if key not in self.backup:
-                    self.backup[key] = weight.to(device=self.offload_device, copy=inplace_update)
+                    self.backup[key] = weight if disk_backup else weight.to(
+                        device=self.offload_device, copy=inplace_update)
 
                 if device_to is not None:
                     temp_weight = ldm_patched.modules.model_management.cast_to_device(weight, device_to, torch.float32, copy=True)
@@ -205,6 +213,8 @@ class ModelPatcher:
                 else:
                     ldm_patched.modules.utils.set_attr(self.model, key, out_weight)
                 del temp_weight
+                if disk_backup:
+                    del weight, out_weight
 
             if device_to is not None:
                 self.model.to(device_to)
@@ -344,6 +354,8 @@ class ModelPatcher:
             for k in keys:
                 ldm_patched.modules.utils.set_attr(self.model, k, self.backup[k])
 
+        if isinstance(self.backup, DiskWeightBackup):
+            self.backup.clear()
         self.backup = {}
 
         if device_to is not None:

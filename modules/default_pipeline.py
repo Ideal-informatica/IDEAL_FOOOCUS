@@ -1,5 +1,6 @@
 import modules.core as core
 import os
+import gc
 import torch
 import modules.patch
 import modules.config
@@ -278,6 +279,18 @@ def expand_prompt(prompt, seed):
     if final_expansion is None:
         final_expansion = FooocusExpansion()
     return final_expansion(prompt, seed)
+
+
+def release_expansion():
+    """CPU: release GPT-2 before CLIP encoding/UNet sampling; GPU unchanged."""
+    global final_expansion
+    if os.environ.get('IDEAL_EXECUTION_MODE') != 'CPU' or final_expansion is None:
+        return
+    expansion, final_expansion = final_expansion, None
+    ldm_patched.modules.model_management.unload_model_clones(expansion.patcher)
+    del expansion
+    gc.collect()
+    print('[IDEAL] CPU: modelo de expansão liberado após processar os prompts.', flush=True)
 
 
 if os.environ.get('IDEAL_EXECUTION_MODE') == 'CPU':

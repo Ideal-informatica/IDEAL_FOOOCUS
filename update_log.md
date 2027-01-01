@@ -1,3 +1,10 @@
+# 2.5.13 · IDEAL Fooocus
+
+* Modo CPU: armazenamento temporário em disco local dos pesos originais alterados por LoRAs, com restauração exata e limpeza ao descarregar.
+* Libera o modelo GPT-2 da expansão após processar os prompts, antes de codificar texto com CLIP.
+* Sem novos limites de qualidade, resolução ou passos; modo GPU e notebook permanente inalterados.
+* A medida reduz cópias em RAM, mas não garante que todos os modelos caibam na VM.
+
 # 2.5.12 · IDEAL Fooocus
 
 * Diagnóstico de memória em CPU com amostras persistentes, pico RSS observado, limites e eventos OOM do sistema quando acessíveis.
