@@ -108,7 +108,7 @@ def get_image_number(key: str, fallback: str | None, source_dict: dict, results:
         h = source_dict.get(key, source_dict.get(fallback, default))
         assert h is not None
         h = int(h)
-        h = min(h, modules.config.default_max_image_number)
+        h = max(1, min(h, modules.config.default_max_image_number))
         results.append(h)
     except:
         results.append(1)

@@ -1,3 +1,11 @@
+# 2.5.14 · IDEAL Fooocus
+
+* Geração de 1 a 500 imagens por solicitação, com lotes sequenciais de 1 a 20 (padrão: 5).
+* Controle de lotes em Configurações e progresso global, incluindo resumo final e contadores em `metadata.json`.
+* Preserva pasta, numeração, seeds, wildcards e arrays entre os lotes; mantém controles avançados, operações unitárias e notebook permanente.
+* Libera caches e resultados intermediários entre lotes, limita apenas a galeria intermediária e conserva a galeria final completa.
+* Parar interrompe lotes restantes e preserva arquivos já gravados. Recuperação automática de trabalhos interrompidos será implementada em versão posterior.
+
 # 2.5.13 · IDEAL Fooocus
 
 * Modo CPU: armazenamento temporário em disco local dos pesos originais alterados por LoRAs, com restauração exata e limpeza ao descarregar.

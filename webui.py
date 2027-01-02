@@ -7,6 +7,7 @@ import json
 import time
 import shared
 import modules.config
+from modules import batch_generation
 import fooocus_version
 import modules.html
 import modules.async_worker as worker
@@ -75,8 +76,8 @@ def generate_clicked(task: worker.AsyncTask):
                     gr.update(visible=True, value=product), \
                     gr.update(visible=False)
             if flag == 'finish':
-                if not args_manager.args.disable_enhance_output_sorting:
-                    product = sort_enhance_images(product, task)
+                if not args_manager.args.disable_enhance_output_sorting and not task.batched_results:
+                    product = batch_generation.sort_enhance_images(product, task)
 
                 yield gr.update(visible=False), \
                     gr.update(visible=False), \
@@ -93,25 +94,6 @@ def generate_clicked(task: worker.AsyncTask):
     execution_time = time.perf_counter() - execution_start_time
     print(f'Total time: {execution_time:.2f} seconds')
     return
-
-
-def sort_enhance_images(images, task):
-    if not task.should_enhance or len(images) <= task.images_to_enhance_count:
-        return images
-
-    sorted_images = []
-    walk_index = task.images_to_enhance_count
-
-    for index, enhanced_img in enumerate(images[:task.images_to_enhance_count]):
-        sorted_images.append(enhanced_img)
-        if index not in task.enhance_stats:
-            continue
-        target_index = walk_index + task.enhance_stats[index]
-        if walk_index < len(images) and target_index <= len(images):
-            sorted_images += images[walk_index:target_index]
-        walk_index += task.enhance_stats[index]
-
-    return sorted_images
 
 
 def inpaint_mode_change(mode, inpaint_engine_version):
@@ -580,7 +562,25 @@ with shared.gradio_root:
                     aspect_ratios_selection.change(lambda x: None, inputs=aspect_ratios_selection, queue=False, show_progress=False, _js='(x)=>{refresh_aspect_ratios_label(x);}')
                     shared.gradio_root.load(lambda x: None, inputs=aspect_ratios_selection, queue=False, show_progress=False, _js='(x)=>{refresh_aspect_ratios_label(x);}')
 
-                image_number = gr.Slider(label='Image Number', minimum=1, maximum=modules.config.default_max_image_number, step=1, value=modules.config.default_image_number)
+                image_number = gr.Slider(label='Quantidade de imagens', minimum=1,
+                                         maximum=modules.config.default_max_image_number, step=1,
+                                         value=modules.config.default_image_number)
+                generation_batch_size = gr.Slider(label='Imagens por lote', minimum=1,
+                                                  maximum=batch_generation.MAX_BATCH_SIZE, step=1,
+                                                  value=modules.config.default_batch_size,
+                                                  info='Processamento sequencial; use lotes pequenos para reduzir o pico de RAM.')
+                batch_info = gr.Markdown()
+                def describe_batches(total, size):
+                    count = (int(total) + int(size) - 1) // int(size)
+                    return f'**{count} lote(s)** · {int(total)} imagens solicitadas'
+
+                image_number.change(describe_batches, inputs=[image_number, generation_batch_size],
+                                    outputs=batch_info, queue=False, show_progress=False)
+                generation_batch_size.change(describe_batches, inputs=[image_number, generation_batch_size],
+                                             outputs=batch_info, queue=False, show_progress=False)
+                shared.gradio_root.load(describe_batches, inputs=[image_number, generation_batch_size],
+                                        outputs=batch_info, queue=False, show_progress=False)
+
 
                 output_format = gr.Radio(label='Output Format',
                                          choices=flags.OutputFormat.list(),
@@ -613,11 +613,24 @@ with shared.gradio_root:
 
                 def update_history_link(task):
                     path = get_current_html_path(task.output)
+                    summary = task.batch_summary
+                    status_html = ''
+                    if summary:
+                        status_text = {
+                            'completed': 'Geração concluída',
+                            'stopped': 'Geração interrompida',
+                            'failed': 'Geração encerrada com erro',
+                            'single_operation': 'Operação de imagem única concluída',
+                            'running': 'Geração em andamento',
+                        }.get(summary['status'], 'Geração')
+                        status_html = (f"<p>{status_text} · {summary['generated']}/"
+                                       f"{summary['requested']} imagens base · "
+                                       f"{summary['completed_batches']}/{summary['batches']} lotes completos</p>")
                     if not path or args_manager.args.disable_image_log:
-                        return gr.update(value='')
+                        return gr.update(value=status_html)
 
                     url = quote(path.replace(os.sep, '/'), safe='/=:')
-                    return gr.update(value=f'<a href="file={url}" target="_blank" rel="noopener">📚 Histórico da geração</a>')
+                    return gr.update(value=status_html + f'<a href="file={url}" target="_blank" rel="noopener">📚 Histórico da geração</a>')
 
                 history_link = gr.HTML()
 
@@ -1009,6 +1022,7 @@ with shared.gradio_root:
                   enhance_input_image, enhance_checkbox, enhance_uov_method, enhance_uov_processing_order,
                   enhance_uov_prompt_type]
         ctrls += enhance_ctrls
+        ctrls += [generation_batch_size]
 
         def parse_meta(raw_prompt_txt, is_generating):
             loaded_json = None

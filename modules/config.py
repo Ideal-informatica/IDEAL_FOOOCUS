@@ -433,10 +433,21 @@ default_image_prompt_advanced_checkbox = get_config_item_or_set_default(
     validator=lambda x: isinstance(x, bool),
     expected_type=bool
 )
+from modules.batch_generation import MAX_IMAGES, DEFAULT_BATCH_SIZE, MAX_BATCH_SIZE, migrate_image_limit
+
 default_max_image_number = get_config_item_or_set_default(
     key='default_max_image_number',
-    default_value=32,
-    validator=lambda x: isinstance(x, int) and x >= 1,
+    default_value=MAX_IMAGES,
+    validator=lambda x: type(x) is int and 1 <= x <= MAX_IMAGES,
+    expected_type=int
+)
+default_max_image_number = migrate_image_limit(
+    default_max_image_number, explicit_environment=os.getenv('default_max_image_number') is not None)
+config_dict['default_max_image_number'] = default_max_image_number
+default_batch_size = get_config_item_or_set_default(
+    key='default_batch_size',
+    default_value=DEFAULT_BATCH_SIZE,
+    validator=lambda x: type(x) is int and 1 <= x <= MAX_BATCH_SIZE,
     expected_type=int
 )
 default_output_format = get_config_item_or_set_default(

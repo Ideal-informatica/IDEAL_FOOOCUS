@@ -65,6 +65,7 @@ class GenerationOutput:
             break
 
         self.images = []
+        self.batch_progress = None
         self.html_entries = ''
         self.created_at = started.isoformat(timespec='seconds')
         self.started_monotonic = time.monotonic()
@@ -98,11 +99,17 @@ class GenerationOutput:
         self.images.append(entry)
         self._save_metadata()
 
+    def set_batch_progress(self, **progress):
+        self.batch_progress = progress
+        self._save_metadata()
+
     def _save_metadata(self):
         data = dict(created_at=self.created_at, timezone=TIMEZONE, prompt=self.prompt,
                     negative_prompt=self.negative_prompt, images=self.images)
         if self.execution_mode is not None:
             data['execution_mode'] = self.execution_mode
+        if self.batch_progress is not None:
+            data['batch_progress'] = self.batch_progress
         payload = json.dumps(data, ensure_ascii=False, indent=2) + '\n'
         replace_text(self.folder / 'metadata.json', payload)
         if self.prompt_folder is not None:

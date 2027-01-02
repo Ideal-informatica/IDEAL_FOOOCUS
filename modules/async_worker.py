@@ -3,6 +3,7 @@ import threading
 
 from extras.inpaint_mask import generate_mask_from_image, SAMOptions
 from modules.generation_output import GenerationOutput
+from modules import batch_generation
 from modules.patch import PatchSettings, patch_settings, patch_all
 import modules.config
 
@@ -10,18 +11,25 @@ patch_all()
 
 
 class AsyncTask:
-    def __init__(self, args):
+    def __init__(self, args, *, parent=None):
         from modules.flags import Performance, MetadataScheme, ip_list, disabled
         from modules.util import get_enabled_loras
         from modules.config import default_max_lora_number
         import args_manager
 
+        self._parent = parent
         self.args = args.copy()
+        self.batch_offset = 0
+        self.batched_results = False
+        self.batch_summary = None
+        self.attempted_base_images = 0
+        self.completed_base_images = 0
+        self.terminal_operation = False
         self.yields = []
         self.results = []
         self.output = None
-        self.last_stop = False
-        self.processing = False
+        self._last_stop = False
+        self._processing = False
 
         self.performance_loras = []
 
@@ -39,7 +47,7 @@ class AsyncTask:
         self.original_steps = self.steps
 
         self.aspect_ratios_selection = args.pop()
-        self.image_number = args.pop()
+        self.image_number = batch_generation.image_count(args.pop(), modules.config.default_max_image_number)
         self.output_format = args.pop()
         self.seed = int(args.pop())
         self.read_wildcards_in_order = args.pop()
@@ -157,13 +165,41 @@ class AsyncTask:
                     enhance_inpaint_erode_or_dilate,
                     enhance_mask_invert
                 ])
+        # Appended at the end of the input list to support older callers.
+        self.batch_size = batch_generation.batch_size(args.pop() if args else modules.config.default_batch_size)
+        if parent is None and self.image_number > self.batch_size:
+            self.yields = batch_generation.EventBuffer()
         self.should_enhance = self.enhance_checkbox and (self.enhance_uov_method != disabled.casefold() or len(self.enhance_ctrls) > 0)
         self.images_to_enhance_count = 0
         self.enhance_stats = {}
 
         # One request may save many images, including upscale and enhancement passes.
-        if not args_manager.args.disable_image_log:
+        if parent is not None:
+            self.output = parent.output
+        elif not args_manager.args.disable_image_log:
             self.output = GenerationOutput(modules.config.path_outputs, self.prompt, self.negative_prompt)
+
+    @property
+    def last_stop(self):
+        return self._parent.last_stop if self._parent is not None else self._last_stop
+
+    @last_stop.setter
+    def last_stop(self, value):
+        if self._parent is not None:
+            self._parent.last_stop = value
+        else:
+            self._last_stop = value
+
+    @property
+    def processing(self):
+        return self._parent.processing if self._parent is not None else self._processing
+
+    @processing.setter
+    def processing(self, value):
+        if self._parent is not None:
+            self._parent.processing = value
+        else:
+            self._processing = value
 
 
 async_tasks = []
@@ -185,6 +221,7 @@ def worker():
     import shared
     import random
     import copy
+    import gc
     import cv2
     import modules.default_pipeline as pipeline
     import modules.core as core
@@ -232,6 +269,13 @@ def worker():
         if censor and (modules.config.default_black_out_nsfw or black_out_nsfw):
             progressbar(async_task, progressbar_index, 'Checking for NSFW content ...')
             imgs = default_censor(imgs)
+
+        # Debug masks and the supplied enhancement input can be numpy arrays.
+        # In a large run, keep them as temporary file paths instead of holding
+        # hundreds of full-resolution arrays in the parent/gallery.
+        if async_task._parent is not None:
+            imgs = [log(img, [], output_format='png', persist_image=False)
+                    if isinstance(img, np.ndarray) else img for img in imgs]
 
         async_task.results = async_task.results + imgs
 
@@ -282,6 +326,8 @@ def worker():
                     wall[y * H:y * H + H, x * W:x * W + W, :] = img
 
         # must use deep copy otherwise gradio is super laggy. Do not use list.append() .
+        if async_task._parent is not None:
+            wall = log(wall, [], output_format='png', persist_image=False)
         async_task.results = async_task.results + [wall]
         return
 
@@ -648,7 +694,7 @@ def worker():
         return steps, switch, width, height
 
     def process_prompt(async_task, prompt, negative_prompt, base_model_additional_loras, image_number, disable_seed_increment, use_expansion, use_style,
-                       use_synthetic_refiner, current_progress, advance_progress=False):
+                       use_synthetic_refiner, current_progress, advance_progress=False, image_offset=0):
         prompts = remove_empty_str([safe_str(p) for p in prompt.splitlines()], default='')
         negative_prompts = remove_empty_str([safe_str(p) for p in negative_prompt.splitlines()], default='')
         prompt = prompts[0]
@@ -676,11 +722,10 @@ def worker():
             current_progress += 1
         progressbar(async_task, current_progress, 'Processing prompts ...')
         tasks = []
-        for i in range(image_number):
-            if disable_seed_increment:
-                task_seed = async_task.seed % (constants.MAX_SEED + 1)
-            else:
-                task_seed = (async_task.seed + i) % (constants.MAX_SEED + 1)  # randint is inclusive, % is not
+        for i in range(image_offset, image_offset + image_number):
+            # Keep seeds, arrays and ordered wildcards continuous between batches.
+            task_seed = batch_generation.image_seed(async_task.seed, i, constants.MAX_SEED,
+                                                    disable_seed_increment)
 
             task_rng = random.Random(task_seed)  # may bind to inpaint noise in the future
             task_prompt = apply_wildcards(prompt, task_rng, i, async_task.read_wildcards_in_order)
@@ -1174,7 +1219,8 @@ def worker():
             tasks, use_expansion, loras, current_progress = process_prompt(async_task, async_task.prompt, async_task.negative_prompt,
                                                          base_model_additional_loras, async_task.image_number,
                                                          async_task.disable_seed_increment, use_expansion, use_style,
-                                                         use_synthetic_refiner, current_progress, advance_progress=True)
+                                                         use_synthetic_refiner, current_progress, advance_progress=True,
+                                                         image_offset=async_task.batch_offset)
 
         if len(goals) > 0:
             current_progress += 1
@@ -1192,6 +1238,7 @@ def worker():
                 async_task, async_task.uov_input_image, async_task.uov_method, switch, current_progress,
                 advance_progress=True)
             if direct_return:
+                async_task.terminal_operation = True
                 d = [('Upscale (Fast)', 'upscale_fast', '2x')]
                 if modules.config.default_black_out_nsfw or async_task.black_out_nsfw:
                     progressbar(async_task, 100, 'Checking for NSFW content ...')
@@ -1218,11 +1265,13 @@ def worker():
                                                                                                     current_progress,
                                                                                                     advance_progress=True)
             except EarlyReturnException:
+                async_task.terminal_operation = True
                 return
 
         if 'cn' in goals:
             apply_control_nets(async_task, height, ip_adapter_face_path, ip_adapter_path, width, current_progress)
             if async_task.debugging_cn_preprocessor:
+                async_task.terminal_operation = True
                 return
 
         if async_task.freeu_enabled:
@@ -1233,6 +1282,7 @@ def worker():
 
         images_to_enhance = []
         if 'enhance' in goals:
+            async_task.terminal_operation = True
             async_task.image_number = 1
             images_to_enhance += [async_task.enhance_input_image]
             height, width, _ = async_task.enhance_input_image.shape
@@ -1290,10 +1340,13 @@ def worker():
                 int(current_progress + async_task.callback_steps),
                 f'Sampling step {step + 1}/{total_steps}, image {current_task_id + 1}/{total_count} ...', y)])
 
-        show_intermediate_results = len(tasks) > 1 or async_task.should_enhance
+        show_intermediate_results = len(tasks) > 1 or async_task._parent is not None or async_task.should_enhance
         persist_image = not async_task.should_enhance or not async_task.save_final_enhanced_image_only
 
         for current_task_id, task in enumerate(tasks):
+            if async_task.last_stop == 'stop':
+                break
+            async_task.attempted_base_images += 1
             progressbar(async_task, current_progress, f'Preparing task {current_task_id + 1}/{async_task.image_number} ...')
             execution_start_time = time.perf_counter()
 
@@ -1308,20 +1361,32 @@ def worker():
                                                                  persist_image)
 
                 current_progress = int(preparation_steps + (100 - preparation_steps) / float(all_steps) * async_task.steps * (current_task_id + 1))
-                images_to_enhance += imgs
+                async_task.completed_base_images += 1
+                if async_task.should_enhance:
+                    images_to_enhance += imgs
+                del imgs
 
             except ldm_patched.modules.model_management.InterruptProcessingException:
                 if async_task.last_stop == 'skip':
                     print('User skipped')
                     async_task.last_stop = False
+                    current_progress = int(preparation_steps + (100 - preparation_steps) / float(all_steps) * async_task.steps * (current_task_id + 1))
                     continue
                 else:
                     print('User stopped')
+                    async_task.last_stop = 'stop'
                     break
+            finally:
+                # Also release conditioning when an image is skipped.
+                task.pop('c', None)
+                task.pop('uc', None)
 
-            del task['c'], task['uc']  # Save memory
             execution_time = time.perf_counter() - execution_start_time
             print(f'Generating and saving time: {execution_time:.2f} seconds')
+
+        if async_task.last_stop == 'stop':
+            stop_processing(async_task, processing_start_time)
+            return
 
         if not async_task.should_enhance:
             print(f'[Enhance] Skipping, preconditions aren\'t met')
@@ -1348,6 +1413,8 @@ def worker():
         enhance_steps, _, _, _ = apply_overrides(async_task, async_task.original_steps, height, width)
         exception_result = None
         for index, img in enumerate(images_to_enhance):
+            if async_task.last_stop == 'stop':
+                break
             async_task.enhance_stats[index] = 0
             enhancement_image_start_time = time.perf_counter()
 
@@ -1477,21 +1544,52 @@ def worker():
         stop_processing(async_task, processing_start_time)
         return
 
+    def make_batch_task(parent, batch):
+        # Handler mutates prompts, styles, references and sampler settings.
+        # Recreate them from the original inputs, but never allocate another
+        # Google Drive folder or change the base seed.
+        child = AsyncTask(copy.deepcopy(parent.args), parent=parent)
+        child.image_number = batch.size
+        child.batch_offset = batch.offset
+        return child
+
+    def finalize_batch(child, succeeded):
+        if not args_manager.args.disable_enhance_output_sorting:
+            child.results = batch_generation.sort_enhance_images(child.results, child)
+        if succeeded and child.generate_image_grid and child.last_stop != 'stop':
+            try:
+                build_image_wall(child)
+            except Exception as exc:
+                print(f'[IDEAL] Não foi possível criar a grade deste lote: {exc}. Imagens individuais preservadas.')
+
+    def cleanup_batch(child):
+        # CLIP caches keep conditioning alive even after the local tasks die.
+        # The base model remains available for the next lot.
+        if pipeline.final_clip is not None:
+            pipeline.clear_all_caches()
+        inpaint_worker.current_task = None
+        child.args.clear()
+        gc.collect()
+
     while True:
         time.sleep(0.01)
         if len(async_tasks) > 0:
             task = async_tasks.pop(0)
 
             try:
-                handler(task)
-                if task.generate_image_grid:
-                    build_image_wall(task)
+                if task.image_number > task.batch_size:
+                    batch_generation.run_batches(task, make_batch_task, handler, finalize_batch, cleanup_batch)
+                else:
+                    handler(task)
+                    if task.generate_image_grid:
+                        build_image_wall(task)
                 task.yields.append(['finish', task.results])
                 pipeline.prepare_text_encoder(async_call=True)
             except:
                 traceback.print_exc()
                 task.yields.append(['finish', task.results])
             finally:
+                task.processing = False
                 if pid in modules.patch.patch_settings:
                     del modules.patch.patch_settings[pid]
     pass

@@ -2,7 +2,7 @@
 <img src="https://github.com/lllyasviel/Fooocus/assets/19834515/483fb86d-c9a2-4c20-997c-46dafc124f25">
 </div>
 
-# IDEAL Fooocus 2.5.13
+# IDEAL Fooocus 2.5.14
 
 [Abrir no Google Colab](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb) · [Guia em português](#colab)
 
@@ -123,6 +123,17 @@ See also the common problems and troubleshoots [here](troubleshoot.md).
 4. Clique em **Gerar**. Em **Histórico da geração**, abra o registro do lote. Também é possível consultar `log.html` no computador mantendo as imagens na mesma pasta.
 
 **Notebook permanente:** a partir da v2.5.7, salve uma cópia deste notebook uma única vez. A célula busca `colab_launcher.py` diretamente da branch `main` a cada execução, atualiza o código e lê `requirements_colab.txt`. As próximas melhorias devem ser publicadas no repositório, sem novas células ou notebooks. Reinicie a execução para receber atualizações. Cópias locais com alterações ou commits próprios são preservadas e uma nova cópia é usada, mantendo a biblioteca do Drive.
+
+### Geração em massa (v2.5.14)
+
+Na aba **Configurações**, selecione de **1 a 500 imagens** e de **1 a 20 imagens por lote** (padrão: 5). O processamento é sequencial: as imagens de um lote são geradas e salvas antes da preparação do seguinte. A quantidade padrão continua 2. Configurações antigas cujo limite padrão era 32 são migradas para 500; outros limites personalizados válidos e variáveis de ambiente explícitas são respeitados. Os valores podem ser configurados em `default_max_image_number` e `default_batch_size`.
+
+- Um clique em Gerar cria uma única pasta de saída: a numeração, seeds incrementais, arrays e wildcards ordenados continuam entre os lotes. A opção de seed fixa também é preservada.
+- Resolução, qualidade, sampler, passos, LoRAs, Image Prompt e controles de melhoria continuam disponíveis. Operações nativas de imagem única (por exemplo, upscale rápido ou depuração do preprocessador) não são repetidas artificialmente.
+- A barra de progresso indica o lote e o intervalo de imagens. Durante uma geração grande, a galeria intermediária mostra até 32 resultados recentes; a galeria final reúne todos os resultados. A grade opcional é produzida por lote.
+- O botão Parar interrompe os lotes seguintes. Imagens já salvas permanecem no Drive; o botão Pular conserva a sequência original de seeds. Quando a gravação está habilitada, `metadata.json` registra o estado e os contadores de lotes, imagens base processadas e geradas. Imagens derivadas do Enhance podem ampliar o número de arquivos.
+- Os caches de condicionamento e as imagens intermediárias são liberados a cada lote. Lotes de 1–5 são recomendados quando a RAM é limitada; lotes maiores podem ser mais rápidos, mas consomem mais memória. A geração CPU continua experimental.
+- Esta versão não retoma automaticamente um trabalho após uma queda da VM. A quantidade possível por sessão depende do tempo, memória e armazenamento disponíveis. O processamento em lotes não elimina os limites do Colab.
 
 ### Modo CPU experimental
 
