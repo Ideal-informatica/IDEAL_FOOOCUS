@@ -73,6 +73,18 @@ class TestColabStartup(unittest.TestCase):
             self.assertFalse(networking.url_ok("https://example.com/"))
             original.assert_called_once_with("https://example.com/")
 
+    def test_https_pinning_is_restricted_to_loopback(self):
+        original = Mock(return_value=False)
+        networking = SimpleNamespace(url_ok=original)
+        probe = Mock(return_value=200)
+        with patch.object(colab_startup, "pin_https_head", return_value=probe):
+            colab_startup.install_readiness_check(networking, "origin.pem")
+        with patch.object(colab_startup, "wait_for_local_server", return_value=True) as local:
+            self.assertTrue(networking.url_ok("https://127.0.0.1:7860/"))
+            local.assert_called_once_with("https://127.0.0.1:7860/", probe=probe)
+            self.assertFalse(networking.url_ok("https://example.com/"))
+            original.assert_called_once_with("https://example.com/")
+
     def test_no_proxy_preserves_existing_entries(self):
         env = {"NO_PROXY": "myserver,127.0.0.1", "no_proxy": "myserver,internal"}
         local_proxy_exceptions(env)

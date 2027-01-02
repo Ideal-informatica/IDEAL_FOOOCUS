@@ -18,6 +18,7 @@ TUNNEL_REPO = "https://github.com/Ideal-informatica/ideal-tunnel.git"
 TUNNEL_REV = "2fd32aa78cea589b144ac4dd61eb9b3627843d54"
 TUNNEL_DOMAIN = "ia.idealinformatica.shop"
 TUNNEL_LOCAL_PORT = 7860
+DIRECT_ACCESS = "WIREGUARD_DIRETO"
 
 
 def tunnel_root(home):
@@ -26,21 +27,21 @@ def tunnel_root(home):
 
 
 def resolve_access(home, mode, endpoint="", router_public_key=""):
-    if mode not in ("AUTO", "WIREGUARD", "GRADIO"):
-        raise ValueError("MODO_ACESSO deve ser AUTO, WIREGUARD ou GRADIO.")
+    if mode not in ("AUTO", "WIREGUARD", DIRECT_ACCESS, "GRADIO"):
+        raise ValueError("MODO_ACESSO deve ser AUTO, WIREGUARD, WIREGUARD_DIRETO ou GRADIO.")
     if mode == "GRADIO":
         return mode
     profile = tunnel_root(home) / "profiles" / "colab" / "config.json"
     if profile.is_file() or (endpoint.strip() and router_public_key.strip()):
-        return "WIREGUARD"
-    if mode == "WIREGUARD" or endpoint.strip() or router_public_key.strip():
+        return DIRECT_ACCESS if mode == DIRECT_ACCESS else "WIREGUARD"
+    if mode in ("WIREGUARD", DIRECT_ACCESS) or endpoint.strip() or router_public_key.strip():
         raise ValueError("Configure o perfil IDEAL Tunnel Connector no Drive ou informe o endpoint "
                          "e a chave PÚBLICA do MikroTik nos parâmetros do notebook.")
     print("[IDEAL] Perfil WireGuard ainda não encontrado. AUTO mantém o acesso Gradio anterior.", flush=True)
     return "GRADIO"
 
 
-def prepare_tunnel(home, endpoint="", router_public_key=""):
+def prepare_tunnel(home, endpoint="", router_public_key="", direct=False):
     # Pin the connector code. Do not install the demo extra (Gradio 5/6).
     subprocess.run([PYTHON, "-m", "pip", "install",
                     f"ideal-tunnel-connector @ git+{TUNNEL_REPO}@{TUNNEL_REV}"], check=True)
@@ -58,10 +59,26 @@ def prepare_tunnel(home, endpoint="", router_public_key=""):
         tunnel.config["extra_services"] = []
         tunnel.config["reconnect"] = True
         print("[IDEAL] Chave pública WireGuard:", tunnel.prepare_identity(), flush=True)
-        port = tunnel.config["http_port"]
-        tunnel.forward(TUNNEL_LOCAL_PORT, port)
-        print(f"[IDEAL] Upstream Nginx: http://{tunnel.config['client_ip']}:{port}", flush=True)
-        print("[IDEAL] Domínio: https://" + TUNNEL_DOMAIN + " (requer DNS, proxy e autenticação configurados)", flush=True)
+        if direct:
+            # Use the original connector's certificate storage; do not accept
+            # a self-signed fallback for a Cloudflare Full (strict) origin.
+            tunnel.config["tls_mode"] = "origin"
+            cert_dir = tunnel_root(home) / "profiles" / "colab" / "ssl"
+            if not (cert_dir / "origin.pem").is_file() or not (cert_dir / "origin.key").is_file():
+                raise RuntimeError(f"Certificado de origem ausente. Salve origin.pem e origin.key em {cert_dir} "
+                                   "e execute novamente. Não compartilhe a chave privada.")
+            tunnel.prepare_tls()
+            if tunnel.cert_kind != "origin":
+                raise RuntimeError("O modo direto exige um certificado de origem válido.")
+            port = tunnel.config["https_port"]
+            tunnel.forward(TUNNEL_LOCAL_PORT, port)
+            print(f"[IDEAL] Destino MikroTik TCP 443: {tunnel.config['client_ip']}:{port} (HTTPS)", flush=True)
+            print("[IDEAL] Domínio: https://" + TUNNEL_DOMAIN + " (requer DNS, NAT e Cloudflare Access)", flush=True)
+        else:
+            port = tunnel.config["http_port"]
+            tunnel.forward(TUNNEL_LOCAL_PORT, port)
+            print(f"[IDEAL] Upstream Nginx: http://{tunnel.config['client_ip']}:{port}", flush=True)
+            print("[IDEAL] Domínio: https://" + TUNNEL_DOMAIN + " (requer DNS, proxy e autenticação configurados)", flush=True)
         return tunnel
     except BaseException:
         tunnel.close()
@@ -69,9 +86,18 @@ def prepare_tunnel(home, endpoint="", router_public_key=""):
 
 
 def access_flags(access):
-    if access == "WIREGUARD":
+    if access in ("WIREGUARD", DIRECT_ACCESS):
         return ["--listen", "127.0.0.1", "--port", str(TUNNEL_LOCAL_PORT)]
     return ["--share"]
+
+
+def configure_direct_access(env, tunnel, repo, home):
+    auth_path = tunnel_root(home) / "profiles" / "colab" / "fooocus_auth.json"
+    ensure_auth = runpy.run_path(str(repo / "modules/direct_auth.py"))["ensure_auth"]
+    ensure_auth(auth_path)
+    env.update(IDEAL_DIRECT_TLS="1", IDEAL_TLS_CERTFILE=str(tunnel.cert_path),
+               IDEAL_TLS_KEYFILE=str(tunnel.key_path), IDEAL_DIRECT_AUTH_FILE=str(auth_path),
+               IDEAL_TUNNEL_PRIVATE_ROOT=str(tunnel_root(home)))
 
 
 class TunnelSession:
@@ -290,6 +316,8 @@ def main(pasta_drive="", modo_execucao="GPU", modo_acesso="AUTO", endpoint="", r
                default_save_metadata_to_images="True", default_output_format="png",
                path_outputs=str(outputs), IDEAL_PROMPTS_PATH=str(prompts),
                IDEAL_PROJECT_ROOT=str(root))
+    for key in ("IDEAL_DIRECT_TLS", "IDEAL_TLS_CERTFILE", "IDEAL_TLS_KEYFILE", "IDEAL_DIRECT_AUTH_FILE", "IDEAL_TUNNEL_PRIVATE_ROOT"):
+        env.pop(key, None)
     configure_execution(env, mode, config)
     local_proxy_exceptions(env)
     # O carregador nativo reutiliza os pesos já presentes no Drive.
@@ -311,7 +339,8 @@ def main(pasta_drive="", modo_execucao="GPU", modo_acesso="AUTO", endpoint="", r
     if access == "GRADIO":
         print("Atenção: o link Gradio é público. Compartilhe-o apenas com pessoas de confiança.")
     else:
-        print("WireGuard: acesso privado ao Fooocus; proteja o domínio com autenticação no proxy/Cloudflare.")
+        print("WireGuard direto: HTTPS no Fooocus, sem Nginx." if access == DIRECT_ACCESS else
+              "WireGuard: acesso privado ao Fooocus; proteja o domínio com autenticação no proxy/Cloudflare.")
         local_proxy_exceptions(os.environ)
     print("Cada clique em Gerar cria uma pasta. Mantenha esta célula em execução.")
     # O modo WireGuard não cria link público Gradio e mantém o servidor em loopback.
@@ -338,8 +367,11 @@ def main(pasta_drive="", modo_execucao="GPU", modo_acesso="AUTO", endpoint="", r
             tunnel_session = None
             process = None
             try:
-                if access == "WIREGUARD":
-                    tunnel_session = TunnelSession(prepare_tunnel(home, endpoint, router_public_key))
+                if access in ("WIREGUARD", DIRECT_ACCESS):
+                    tunnel_session = TunnelSession(prepare_tunnel(home, endpoint, router_public_key,
+                                                                   direct=access == DIRECT_ACCESS))
+                    if access == DIRECT_ACCESS:
+                        configure_direct_access(env, tunnel_session.tunnel, repo, home)
                 process = subprocess.Popen(command, cwd=repo, env=env, text=True, errors="replace",
                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 if monitor is not None:

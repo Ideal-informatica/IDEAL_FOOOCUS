@@ -1,3 +1,10 @@
+# 2.6.3 · HTTPS direto por WireGuard
+
+* Novo modo `WIREGUARD_DIRETO`: HTTPS nativo em loopback no Fooocus, túnel TCP para a porta HTTPS virtual do Colab e possibilidade de redirecionar o TCP/443 do MikroTik sem Nginx.
+* Reutiliza identidade e certificado de origem existentes no perfil IDEAL Tunnel; não usa certificado autoassinado como fallback. Valida o certificado local pelo fingerprint durante o teste de prontidão.
+* Login local obrigatório no modo direto, criado uma única vez, com senha armazenada apenas como hash PBKDF2 com sal. Configuração privada no Drive.
+* Modos AUTO, WIREGUARD (HTTP privado via proxy) e GRADIO preservados. A publicação externa depende de regras do MikroTik, Cloudflare Full (strict), acesso restrito e handshake efetivo.
+
 # 2.6.2 · WireGuard, telemetria e lotes
 
 * Integração opcional com o IDEAL Tunnel Connector v1.3.1, reutilizando a identidade existente no Drive. Acesso por `ia.idealinformatica.shop` após configurar o proxy; modo Gradio preservado.

@@ -6,11 +6,39 @@ O inicializador usa o pacote público [ideal-tunnel](https://github.com/Ideal-in
 
 - **AUTO** (inclusive notebook permanente anterior): usa WireGuard se encontrar o perfil no Drive; na ausência dele mantém o acesso Gradio público anterior e avisa no console.
 - **WIREGUARD**: não abre compartilhamento Gradio. Na primeira conexão, se não houver perfil, informe o endpoint público (IP ou nome DNS sem a porta) e a chave **pública** do MikroTik nos campos do notebook. Os parâmetros são persistidos no perfil. A identidade privada é criada ou reutilizada localmente. Para configurações personalizadas de porta UDP e IP VPN, configure primeiro o perfil no laboratório do IDEAL Tunnel.
+- **WIREGUARD_DIRETO**: HTTPS no próprio Fooocus, sem Nginx; exige certificado de origem válido e login local. Veja a seção abaixo.
 - **GRADIO**: usa o compartilhamento original, independente do túnel.
 
-O Fooocus escuta em `127.0.0.1:7860`. O WireProxy encaminha exclusivamente esse serviço para a porta HTTP do perfil (padrão 7860) no IP virtual do cliente. Não altera as rotas da VM do Colab nem publica a porta HTTP diretamente na Internet. O túnel inicia após o servidor web, é supervisionado e encerra com a célula. Em caso de queda do Colab, o domínio pode ficar indisponível até iniciar outra sessão autorizada.
+O Fooocus escuta em `127.0.0.1:7860`. O WireProxy encaminha exclusivamente esse serviço para a porta HTTP do perfil (padrão 7860) ou HTTPS (padrão 8443, no modo direto) no IP virtual do cliente. Não altera as rotas da VM do Colab nem publica a porta HTTP diretamente na Internet. O túnel inicia após o servidor web, é supervisionado e encerra com a célula. Em caso de queda do Colab, o domínio pode ficar indisponível até iniciar outra sessão autorizada.
 
 Use o endereço de **Upstream Nginx** impresso no console, não assuma os IPs de exemplo abaixo. O log “roteador respondeu” confirma a sondagem pelo túnel, não o DNS ou o proxy.
+
+
+## Acesso direto sem concentrador Nginx (v2.6.3)
+
+Escolha `MODO_ACESSO=WIREGUARD_DIRETO` no notebook atualizado. Não use essa modalidade com um redirecionamento do TCP/443 que já atenda outro serviço. Se necessário, o Cloudflare permite sobrescrever a porta de origem por hostname em uma Origin Rule e deixar a porta pública do usuário em 443.
+
+### Certificado e login
+
+Confira no Google Drive a pasta privada `Meu Drive/IDEAL/IDEAL-Tunnel-Connector/profiles/colab/ssl`. Se já houver `origin.pem` e `origin.key` válidos para o domínio, eles serão reutilizados. Se não houver, em Cloudflare > SSL/TLS > Origin Server, crie um certificado Origin CA para **ia.idealinformatica.shop** (PEM) e salve somente o certificado como `origin.pem` e a chave correspondente como `origin.key` nessa pasta. Nunca envie chaves privadas por chat, não versione nem compartilhe a pasta. A opção Full (strict) não aceita um certificado autoassinado comum.
+
+Na primeira inicialização com um certificado válido, o Colab solicitará uma senha local para o usuário `ideal`, com pelo menos 12 caracteres e confirmação. A senha não será impressa e o login será persistido como hash com sal no perfil privado. Para acrescentar controle de acesso antes da origem, configure Cloudflare Access para seu endereço de e-mail. O modo direto não cria link Gradio público.
+
+### MikroTik e Cloudflare
+
+O fluxo padrão é HTTPS público 443 > MikroTik dstnat > 10.77.77.2:8443 > WireGuard > 127.0.0.1:7860 (HTTPS). Confirme os endereços/portas no log. O Colab precisa primeiro completar o handshake com o MikroTik; examine somente dados públicos:
+
+```routeros
+/interface/wireguard/print proplist=name,listen-port,public-key
+/interface/wireguard/peers/print proplist=interface,public-key,allowed-address,last-handshake,rx,tx
+/ip/address/print where address~"10.77.77."
+```
+
+Configure a regra de dstnat somente para o serviço correto, restringindo a origem aos IPs oficiais da Cloudflare (lista atualizada em https://www.cloudflare.com/ips/), IP público e TCP/443. Faça srcnat **restrito a essa mesma conexão** para o endereço WireGuard do roteador, pois o cliente tem AllowedIPs /32 do roteador. Aplique o filtro forward somente para o fluxo autorizado, preservando os demais serviços. Não exponha o backend TCP diretamente a toda a internet. As regras dependem da interface WAN, WireGuard, firewall e IPs reais; não devem ser aplicadas cegamente.
+
+Aponte o DNS do subdomínio para seu IP público com proxy ativado (nuvem laranja); mantenha SSL/TLS Full (strict), redirecionamento para HTTPS e Cloudflare Access. Não é necessária DMZ nem abertura de uma segunda porta Gradio pública. Sem um concentrador, apenas o serviço HTTPS que for encaminhado por esse TCP/443 estará acessível por essa rota.
+
+A autenticação e o TLS de origem são obrigatórios no modo direto. A versão fixa do Gradio continua sendo a usada pelo Fooocus; não exponha a origem sem restrição. A conexão deve ser validada na infraestrutura real, pois a VM do Colab e o túnel são temporários.
 
 ## MikroTik e concentrador
 

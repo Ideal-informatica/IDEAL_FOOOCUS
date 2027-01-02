@@ -1175,20 +1175,38 @@ def dump_default_english_config():
 # dump_default_english_config()
 
 colab_startup = os.environ.get("IDEAL_COLAB_STARTUP") == "1"
+direct_tls = colab_startup and os.environ.get("IDEAL_DIRECT_TLS") == "1"
+launch_auth = check_auth if (args_manager.args.share or args_manager.args.listen) and auth_enabled else None
+launch_tls = {}
+blocked = [constants.AUTH_FILENAME]
+if direct_tls:
+    from modules.direct_auth import build_auth
+    if args_manager.args.share or args_manager.args.listen != "127.0.0.1":
+        raise RuntimeError("O HTTPS WireGuard direto deve escutar somente em loopback e sem --share.")
+    cert = os.environ["IDEAL_TLS_CERTFILE"]
+    key = os.environ["IDEAL_TLS_KEYFILE"]
+    auth_path = os.environ["IDEAL_DIRECT_AUTH_FILE"]
+    launch_auth = build_auth(auth_path)
+    # Only Gradio's own loopback API uses ssl_verify=False; the public endpoint
+    # still serves the origin certificate, validated by Cloudflare Full (strict).
+    launch_tls = dict(ssl_certfile=cert, ssl_keyfile=key, ssl_verify=False)
+    blocked.extend([cert, key, auth_path, os.environ["IDEAL_TUNNEL_PRIVATE_ROOT"]])
+
 if colab_startup:
     from gradio import networking
     from modules.colab_startup import install_readiness_check
-    install_readiness_check(networking)
+    install_readiness_check(networking, launch_tls.get("ssl_certfile"))
 
 shared.gradio_root.launch(
     inbrowser=args_manager.args.in_browser,
     server_name=args_manager.args.listen,
     server_port=args_manager.args.port,
     share=args_manager.args.share,
-    auth=check_auth if (args_manager.args.share or args_manager.args.listen) and auth_enabled else None,
+    auth=launch_auth,
     allowed_paths=[modules.config.path_outputs],
-    blocked_paths=[constants.AUTH_FILENAME],
-    prevent_thread_lock=colab_startup
+    blocked_paths=blocked,
+    prevent_thread_lock=colab_startup,
+    **launch_tls
 )
 
 if colab_startup:
