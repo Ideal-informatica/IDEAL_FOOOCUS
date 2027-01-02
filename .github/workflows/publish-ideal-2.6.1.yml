@@ -1,0 +1,55 @@
+name: Validar e publicar IDEAL Fooocus v2.6.1
+'on':
+  push:
+    branches:
+      - release/ideal-2.6.1
+permissions:
+  contents: write
+jobs:
+  publicar:
+    if: github.repository == 'Ideal-informatica/IDEAL_FOOOCUS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '652957f1872c274fa23ce278afdf398b60d5708b'
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar dependências de interface (sem modelos nem Torch)
+        run: |
+          python -m pip install --prefer-binary 'numpy==1.26.4' 'gradio==3.41.2' 'gradio_client==0.5.0' 'huggingface_hub==0.24.7' 'fastapi==0.104.1' 'starlette==0.27.0' 'pydantic==1.10.19' 'httpx==0.27.0' 'pillow==10.4.0' 'psutil==6.0.0'
+      - name: Testar interface Gradio e persistência
+        run: |
+          python -c "import gradio; assert gradio.__version__ == '3.41.2'"
+          python -m unittest tests.test_studio_monitor tests.test_studio_ui tests.test_studio_store tests.test_batch_generation
+          node --check javascript/ideal_studio.js
+      - name: Publicar revisão validada
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: '652957f1872c274fa23ce278afdf398b60d5708b'
+        shell: bash
+        run: |
+          set -euo pipefail
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v2.6.1" --jq '.[] | select(.ref == "refs/tags/v2.6.1") | .object.sha')
+          if [[ -n "$refs" && "$refs" != "$TARGET" ]]; then
+            echo 'A tag já aponta para outra revisão.'
+            exit 1
+          fi
+          cat > notes.md <<'NOTAS'
+          ## IDEAL Studio — Interface profissional
+
+          - Navegação superior fixa com seis abas: Gerar, Fila, Influenciadores, Prompts, Galeria e LoRAs.
+          - Monitor responsivo fixo no rodapé, com detalhes expansíveis, CPU, RAM, GPU, VRAM, armazenamento, fila, versão, progresso, tempo e ETA aproximado.
+          - Amostragem independente da inferência; hardware a cada 5 s, fila a cada 10 s e armazenamento a cada 3 min, com aviso de leitura desatualizada.
+          - Controle de pausa e encerramento do trabalho ativo, preservando imagens já salvas e registrando a intenção no Drive.
+          - Memorização da última aba no navegador e na biblioteca; nenhuma alteração no notebook permanente, modelos, qualidade ou configuração CPU/GPU.
+
+          Testes locais: 77 executados, 75 aprovados e 2 ignorados por ausência de dependências. Teste de construção de Blocks no Gradio 3.41.2 incluído nesta publicação. A renderização visual e a geração real no Colab ainda precisam de validação. O ETA é aproximado; a barra não impõe limites de qualidade nem inicia novas VMs.
+
+          Reinicie a célula permanente do Colab para carregar a atualização da main. Não compartilhe o link público com pessoas desconhecidas.
+          NOTAS
+          gh release create v2.6.1 --repo "$GITHUB_REPOSITORY" --target "$TARGET" --title 'IDEAL Fooocus v2.6.1 — Interface profissional' --notes-file notes.md
+          gh release view v2.6.1 --repo "$GITHUB_REPOSITORY" --json url,isDraft
