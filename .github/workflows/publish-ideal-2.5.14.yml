@@ -1,0 +1,38 @@
+name: Publicar IDEAL Fooocus v2.5.14
+'on':
+  push:
+    branches:
+      - release/ideal-2.5.14
+permissions:
+  contents: write
+jobs:
+  publicar:
+    if: github.repository == 'Ideal-informatica/IDEAL_FOOOCUS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publicar versão da main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: '2ae2aa4cced3e593e74b56d2e4df9c265cfff32f'
+        shell: bash
+        run: |
+          set -euo pipefail
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v2.5.14" --jq '.[] | select(.ref == "refs/tags/v2.5.14") | .object.sha')
+          if [[ -n "$refs" && "$refs" != "$TARGET" ]]; then
+            echo 'A tag já aponta para outra revisão.'
+            exit 1
+          fi
+          cat > notes.md <<'NOTAS'
+          ## Geração em massa, até 500 imagens
+
+          - Quantidade de 1 a 500 imagens; lotes sequenciais de 1 a 20 (padrão 5).
+          - Progresso global, resumo e contadores no metadata.json, com numeração, seeds e wildcards contínuos.
+          - Uma única pasta de saída por solicitação. Parar interrompe lotes restantes; arquivos já gravados permanecem no Drive.
+          - Galeria intermediária limitada aos resultados recentes, galeria final completa. Liberação dos caches entre lotes.
+          - Mantém recursos avançados, CPU/GPU e o notebook permanente. Operações nativas unitárias não são repetidas artificialmente.
+
+          57 testes locais aprovados (incluindo simulação de 500 imagens); 1 teste de tensor real ignorado por falta de PyTorch/safetensors neste ambiente. A validação de geração real e da interface Gradio no Colab permanece necessária. Esta versão ainda não oferece retomada automática após queda da VM.
+          NOTAS
+          gh release create v2.5.14 --repo "$GITHUB_REPOSITORY" --target "$TARGET" --title 'IDEAL Fooocus v2.5.14 — Geração em massa até 500 imagens' --notes-file notes.md
+          gh release view v2.5.14 --repo "$GITHUB_REPOSITORY" --json url,isDraft
