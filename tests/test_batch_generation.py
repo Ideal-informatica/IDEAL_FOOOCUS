@@ -176,6 +176,26 @@ class TestBatchWorker(unittest.TestCase):
                              [f'imagem_{i:03}.png' for i in range(1,12)])
             self.assertEqual(len({Path(p).parent for p in parent.results}),1)
 
+    def test_real_batch_finalizer_has_worker_import_and_runs_every_lot(self):
+        worker = ast.parse(Path("modules/async_worker.py").read_text())
+        fn = next(n for n in worker.body if isinstance(n, ast.FunctionDef) and n.name == "worker")
+        imported = {alias.asname or alias.name for n in fn.body if isinstance(n, ast.Import) for alias in n.names}
+        self.assertIn("args_manager", imported)
+        finalize = next(n for n in fn.body if isinstance(n, ast.FunctionDef) and n.name == "finalize_batch")
+        scope = dict(args_manager=SimpleNamespace(args=SimpleNamespace(disable_enhance_output_sorting=False)),
+                     batch_generation=batch, build_image_wall=Mock())
+        exec(compile(ast.Module(body=[finalize], type_ignores=[]), "worker", "exec"), scope)
+        parent = self.parent(total=13, size=5)
+        def execute(child):
+            child.should_enhance = False
+            child.images_to_enhance_count = 0
+            child.generate_image_grid = False
+            self.generate(child)
+        batch.run_batches(parent, self.child, execute, scope["finalize_batch"], lambda _: None)
+        self.assertEqual(parent.batch_summary["completed_batches"], 3)
+        self.assertEqual(parent.batch_summary["generated"], 13)
+        self.assertEqual(len(parent.results), 13)
+
     def test_real_prompt_processing_keeps_array_and_wildcard_indices(self):
         # Execute the real nested worker function with lightweight model doubles.
         tree = ast.parse(Path('modules/async_worker.py').read_text())

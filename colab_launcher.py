@@ -6,12 +6,112 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 REPO = "https://github.com/Ideal-informatica/IDEAL_FOOOCUS.git"
 PYTHON = sys.executable
+TUNNEL_REPO = "https://github.com/Ideal-informatica/ideal-tunnel.git"
+TUNNEL_REV = "2fd32aa78cea589b144ac4dd61eb9b3627843d54"
+TUNNEL_DOMAIN = "ia.idealinformatica.shop"
+TUNNEL_LOCAL_PORT = 7860
+
+
+def tunnel_root(home):
+    # Same profile and private key as the standalone connector notebook.
+    return home / "IDEAL" / "IDEAL-Tunnel-Connector"
+
+
+def resolve_access(home, mode, endpoint="", router_public_key=""):
+    if mode not in ("AUTO", "WIREGUARD", "GRADIO"):
+        raise ValueError("MODO_ACESSO deve ser AUTO, WIREGUARD ou GRADIO.")
+    if mode == "GRADIO":
+        return mode
+    profile = tunnel_root(home) / "profiles" / "colab" / "config.json"
+    if profile.is_file() or (endpoint.strip() and router_public_key.strip()):
+        return "WIREGUARD"
+    if mode == "WIREGUARD" or endpoint.strip() or router_public_key.strip():
+        raise ValueError("Configure o perfil IDEAL Tunnel Connector no Drive ou informe o endpoint "
+                         "e a chave PÚBLICA do MikroTik nos parâmetros do notebook.")
+    print("[IDEAL] Perfil WireGuard ainda não encontrado. AUTO mantém o acesso Gradio anterior.", flush=True)
+    return "GRADIO"
+
+
+def prepare_tunnel(home, endpoint="", router_public_key=""):
+    # Pin the connector code. Do not install the demo extra (Gradio 5/6).
+    subprocess.run([PYTHON, "-m", "pip", "install",
+                    f"ideal-tunnel-connector @ git+{TUNNEL_REPO}@{TUNNEL_REV}"], check=True)
+    from ideal_tunnel import TunnelConnector
+    overrides = {"domain": TUNNEL_DOMAIN}
+    if endpoint.strip():
+        overrides["endpoint"] = endpoint.strip()
+    if router_public_key.strip():
+        overrides["router_public_key"] = router_public_key.strip()
+    tunnel = TunnelConnector(tunnel_root(home), "colab", overrides)
+    try:
+        # Keep the profile's stored extra services intact, but expose only Fooocus
+        # in this runtime. HTTP is private inside the encrypted WireGuard path;
+        # HTTPS and authentication belong at the existing reverse proxy.
+        tunnel.config["extra_services"] = []
+        tunnel.config["reconnect"] = True
+        print("[IDEAL] Chave pública WireGuard:", tunnel.prepare_identity(), flush=True)
+        port = tunnel.config["http_port"]
+        tunnel.forward(TUNNEL_LOCAL_PORT, port)
+        print(f"[IDEAL] Upstream Nginx: http://{tunnel.config['client_ip']}:{port}", flush=True)
+        print("[IDEAL] Domínio: https://" + TUNNEL_DOMAIN + " (requer DNS, proxy e autenticação configurados)", flush=True)
+        return tunnel
+    except BaseException:
+        tunnel.close()
+        raise
+
+
+def access_flags(access):
+    if access == "WIREGUARD":
+        return ["--listen", "127.0.0.1", "--port", str(TUNNEL_LOCAL_PORT)]
+    return ["--share"]
+
+
+class TunnelSession:
+    """Start after Gradio is listening; log readiness changes, stop with Fooocus."""
+    def __init__(self, tunnel):
+        self.tunnel = tunnel
+        self.stop = threading.Event()
+        self.thread = None
+
+    def start(self):
+        if self.thread is not None:
+            return
+        self.tunnel.connect()
+        self.thread = threading.Thread(target=self._monitor, name="ideal-wireguard", daemon=True)
+        self.thread.start()
+
+    def _monitor(self):
+        previous = None
+        while not self.stop.is_set():
+            try:
+                status = self.tunnel.status()
+                state = (bool(status["processo_ativo"]), bool(status["vpn"]))
+            except Exception:
+                state = (False, False)
+            if state != previous:
+                if state[1]:
+                    print("[IDEAL] WireGuard ativo (roteador respondeu). Teste https://" + TUNNEL_DOMAIN, flush=True)
+                elif state[0]:
+                    print("[IDEAL] WireGuard iniciado; aguardando resposta do MikroTik. "
+                          "Confira peer, UDP e firewall se persistir.", flush=True)
+                else:
+                    print("[IDEAL] WireGuard indisponível; supervisor tentará reconectar.", flush=True)
+                previous = state
+            self.stop.wait(2)
+
+    def close(self):
+        self.stop.set()
+        if self.thread is not None:
+            self.thread.join(timeout=5)
+        self.tunnel.close()
 
 
 def git(folder, *args):
@@ -131,7 +231,7 @@ def configure_execution(env, mode, config):
     return env
 
 
-def main(pasta_drive="", modo_execucao="GPU"):
+def main(pasta_drive="", modo_execucao="GPU", modo_acesso="AUTO", endpoint="", router_public_key=""):
     from google.colab import drive
 
     mode = normalize_mode(modo_execucao)
@@ -147,6 +247,9 @@ def main(pasta_drive="", modo_execucao="GPU"):
     home = Path("/content/drive/MyDrive")
     if not home.is_dir():
         raise RuntimeError("O Drive não foi montado. Verifique a autorização.")
+
+    access = resolve_access(home, modo_acesso, endpoint, router_public_key)
+    print("[IDEAL] Acesso:", access, flush=True)
 
     # As duas versões anteriores usavam nomes diferentes. Nunca mover ou apagar uma biblioteca.
     root = select_library(home, pasta_drive)
@@ -205,16 +308,20 @@ def main(pasta_drive="", modo_execucao="GPU"):
     session = datetime.now(ZoneInfo(env["TZ"])).strftime("%Y%m%d_%H%M%S_%f")
     print("Imagens e histórico:", outputs)
     print("Prompts:", prompts)
-    print("Atenção: o link Gradio é público. Compartilhe-o apenas com pessoas de confiança.")
+    if access == "GRADIO":
+        print("Atenção: o link Gradio é público. Compartilhe-o apenas com pessoas de confiança.")
+    else:
+        print("WireGuard: acesso privado ao Fooocus; proteja o domínio com autenticação no proxy/Cloudflare.")
+        local_proxy_exceptions(os.environ)
     print("Cada clique em Gerar cria uma pasta. Mantenha esta célula em execução.")
-    # Inicialização original, sem autenticação adicional. O link é público.
+    # O modo WireGuard não cria link público Gradio e mantém o servidor em loopback.
     with tempfile.TemporaryDirectory(prefix="ideal-", dir="/content" if mode == "CPU" else None) as work:
         if mode == "CPU":
             env["IDEAL_CPU_BACKUP_DIR"] = str(Path(work) / "weight_backups")
             free_gib = shutil.disk_usage(work).free / 1024**3
             print(f"[IDEAL] Backups temporários das LoRAs em disco local: {free_gib:.1f} GiB livres.",
                   flush=True)
-        command = [PYTHON, "-u", "-X", "faulthandler", "-c", "import launch", "--share", *device_flags(mode),
+        command = [PYTHON, "-u", "-X", "faulthandler", "-c", "import launch", *access_flags(access), *device_flags(mode),
                    "--disable-in-browser", "--disable-analytics", "--preset", "realistic",
                    "--output-path", str(outputs), "--temp-path", str(Path(work) / "temp")]
         log_path = logs / f"{session}_{mode}.log"
@@ -228,9 +335,13 @@ def main(pasta_drive="", modo_execucao="GPU"):
                     print("Diagnóstico de memória:", monitor.filename)
                 except (OSError, KeyError) as exc:
                     print("[IDEAL] Diagnóstico indisponível:", exc)
-            process = subprocess.Popen(command, cwd=repo, env=env, text=True, errors="replace",
-                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            tunnel_session = None
+            process = None
             try:
+                if access == "WIREGUARD":
+                    tunnel_session = TunnelSession(prepare_tunnel(home, endpoint, router_public_key))
+                process = subprocess.Popen(command, cwd=repo, env=env, text=True, errors="replace",
+                                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 if monitor is not None:
                     monitor.start(process.pid)
                 for line in process.stdout:
@@ -238,6 +349,8 @@ def main(pasta_drive="", modo_execucao="GPU"):
                     if "gradio.live" not in line:
                         logfile.write(line)
                         recent.append(line)
+                    if "Servidor web inicializado" in line and tunnel_session is not None:
+                        tunnel_session.start()
                     if "App started successful" in line:
                         logfile.flush()
                         report_usage()
@@ -254,7 +367,9 @@ def main(pasta_drive="", modo_execucao="GPU"):
                               "Reinicie a sessão do Colab antes de tentar novamente.")
                     raise RuntimeError(f"Fooocus encerrou com código {code}. Log: {log_path}")
             finally:
-                if process.poll() is None:
+                if tunnel_session is not None:
+                    tunnel_session.close()
+                if process is not None and process.poll() is None:
                     process.terminate()
                     try:
                         process.wait(timeout=15)
@@ -262,8 +377,10 @@ def main(pasta_drive="", modo_execucao="GPU"):
                         process.kill()
                         process.wait()
                 if monitor is not None:
-                    monitor.finish(process.returncode)
+                    monitor.finish(process.returncode if process is not None else None)
 
 
 if __name__ == "__main__":
-    main(globals().get("PASTA_DRIVE", ""), globals().get("MODO_EXECUCAO", "GPU"))
+    main(globals().get("PASTA_DRIVE", ""), globals().get("MODO_EXECUCAO", "GPU"),
+         globals().get("MODO_ACESSO", "AUTO"), globals().get("WIREGUARD_ENDPOINT", ""),
+         globals().get("WIREGUARD_ROUTER_PUBLIC_KEY", ""))

@@ -122,7 +122,12 @@ class TestStudioMonitor(unittest.TestCase):
         self.assertIn("#ideal-statusbar",css)
         self.assertIn("position: fixed",css)
         self.assertIn("#ideal-footer-spacer",css)
-        self.assertIn("setInterval(tick, 5000)",Path("javascript/ideal_studio.js").read_text())
+        js = Path("javascript/ideal_studio.js").read_text()
+        self.assertIn("setInterval(tick, 1000)", js)
+        self.assertIn("data-ideal-key", render_status({}, None, 0, "2.6.2"))
+        self.assertIn("#ideal-monitor-transport", css)
+        self.assertIn("patchNode(target, source)", js)
+        self.assertIn("footer.scrollTop = scroll", js)
 
     @unittest.skipUnless(importlib.util.find_spec("gradio"), "Gradio unavailable")
     def test_build_native_gradio_blocks_no_gpu(self):
@@ -150,6 +155,10 @@ class TestStudioMonitor(unittest.TestCase):
         refresh_id = next(c["id"] for c in spec["components"] if c.get("props",{}).get("elem_id")=="ideal-refresh")
         dep = next(d for d in spec["dependencies"] if refresh_id in d.get("targets",[]))
         self.assertIs(dep["queue"], False)
+        visible_id = next(c["id"] for c in spec["components"] if c.get("props",{}).get("elem_id")=="ideal-monitor-html")
+        transport_id = next(c["id"] for c in spec["components"] if c.get("props",{}).get("elem_id")=="ideal-monitor-transport")
+        self.assertIn(transport_id, dep["outputs"])
+        self.assertNotIn(visible_id, dep["outputs"])
 
 
 if __name__ == "__main__":

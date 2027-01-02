@@ -69,3 +69,14 @@
     #ideal-statusbar .ideal-progress { flex-wrap: wrap; gap: .25rem .45rem; }
     #ideal-statusbar .ideal-progress .ideal-meter { min-width: 60px; }
 }
+
+/* Gradio only updates the hidden data transport; keep the visible DOM stable. */
+#ideal-statusbar #ideal-monitor-transport { display: none !important; }
+#ideal-statusbar .ideal-meter-fill { transition: width .25s linear, background-color .25s ease; }
+#ideal-statusbar.ideal-connection-stale #ideal-monitor-html::after {
+    content: "Conexão instável · aguardando atualização";
+    display: block; color: #fbbf24; font-size: .72rem;
+}
+@media (prefers-reduced-motion: reduce) {
+    #ideal-statusbar .ideal-meter-fill { transition: none; }
+}

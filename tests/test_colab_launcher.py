@@ -134,7 +134,7 @@ class TestColabLauncher(unittest.TestCase):
         launcher = Mock()
         exec(compile(ast.Module(body=[footer], type_ignores=[]), "launcher.py", "exec"),
              {"__name__": "__main__", "main": launcher, "PASTA_DRIVE": "IDEAL_FOOOCUS"})
-        launcher.assert_called_once_with("IDEAL_FOOOCUS", "GPU")
+        launcher.assert_called_once_with("IDEAL_FOOOCUS", "GPU", "AUTO", "", "")
 
 
 class TestExpansionGuard(unittest.TestCase):

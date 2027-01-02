@@ -1,3 +1,10 @@
+# 2.6.2 · WireGuard, telemetria e lotes
+
+* Integração opcional com o IDEAL Tunnel Connector v1.3.1, reutilizando a identidade existente no Drive. Acesso por `ia.idealinformatica.shop` após configurar o proxy; modo Gradio preservado.
+* Atualizações do monitor a cada ~1 segundo, com valores e medidores atualizados in-place e manutenção do painel Detalhes aberto. Fila a cada 3 segundos e disco a cada 3 minutos.
+* Corrige o `NameError: args_manager is not defined` na finalização dos lotes que encerrava a fila após o primeiro lote. Teste de regressão executa a função real de finalização em três lotes simulados.
+* Preserva gerações, perfis, biblioteca e notebook permanente. A validação GPU, túnel e proxy reais depende do ambiente Colab/MikroTik do usuário.
+
 # 2.6.1 · IDEAL Studio — Interface profissional
 
 * Abas fixas no topo: Gerar, Fila, Influenciadores, Prompts, Galeria e LoRAs. A interface de geração e os controles avançados originais permanecem disponíveis.

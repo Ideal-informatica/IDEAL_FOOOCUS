@@ -2,7 +2,7 @@
 <img src="https://github.com/lllyasviel/Fooocus/assets/19834515/483fb86d-c9a2-4c20-997c-46dafc124f25">
 </div>
 
-# IDEAL Fooocus 2.6.1
+# IDEAL Fooocus 2.6.2
 
 [Abrir no Google Colab](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb) · [Guia em português](#colab)
 
@@ -121,7 +121,7 @@ See also the common problems and troubleshoots [here](troubleshoot.md).
 
 1. Selecione o ambiente 2026.04 com Python 3.12. Use GPU T4 com `MODO_EXECUCAO=GPU` ou selecione CPU (sem acelerador) no Colab e `MODO_EXECUCAO=CPU` na célula. Execute e autorize o Google Drive.
 2. O notebook usa a pasta `Meu Drive/IDEAL_FOOOCUS` ou reutiliza `IDEAL_FOOOCUS_COLAB` se já existir. Se as duas existirem, prioriza a que já contém o Realistic. Em caso de empate usa `IDEAL_FOOOCUS`. O campo `PASTA_DRIVE` permite escolher manualmente.
-3. Abra o link do Gradio. O inicializador não cria senha nem exige login; se existir um `auth.json` local, o comportamento original do Fooocus é mantido. O link é público: mantenha-o privado.
+3. Selecione `MODO_ACESSO=AUTO` (reutiliza WireGuard se o perfil já existir), `WIREGUARD` (acesso exclusivamente pelo túnel) ou `GRADIO` (link público original). Para usar **ia.idealinformatica.shop**, siga o [guia WireGuard, MikroTik e Nginx](docs/wireguard.md). Proteja o acesso no proxy antes de publicar.
 4. Clique em **Gerar**. Em **Histórico da geração**, abra o registro do lote. Também é possível consultar `log.html` no computador mantendo as imagens na mesma pasta.
 
 **Notebook permanente:** a partir da v2.5.7, salve uma cópia deste notebook uma única vez. A célula busca `colab_launcher.py` diretamente da branch `main` a cada execução, atualiza o código e lê `requirements_colab.txt`. As próximas melhorias devem ser publicadas no repositório, sem novas células ou notebooks. Reinicie a execução para receber atualizações. Cópias locais com alterações ou commits próprios são preservadas e uma nova cópia é usada, mantendo a biblioteca do Drive.
@@ -187,7 +187,7 @@ Os IDs são estáveis; o nome amigável aparece na interface e em `profile.json`
 
 A referência facial, a identidade fixa e as configurações ajudam a manter a consistência visual; não garantem o mesmo rosto em todas as imagens. As referências e snapshots ocupam espaço no Drive. A fila, os perfis e a galeria estarão acessíveis para quem tiver acesso ao link público: compartilhe-o somente com pessoas de confiança. Não há login novo nesta versão. O ZIP fica no disco temporário até o usuário baixar; os originais permanecem no Drive. O monitor informa o uso da pasta, não a cota total do Google Drive.
 
-**Rodapé fixo (v2.6.1):** indicadores de CPU/RAM/GPU atualizados aproximadamente a cada 5 segundos, contagem da fila a cada 10 segundos e varredura de armazenamento a cada 3 minutos, em tarefas independentes. As leituras param de ser solicitadas quando a página está oculta; amostras desatualizadas são sinalizadas. O tempo restante (ETA) é uma projeção aproximada do progresso da tentativa atual, não uma garantia. O botão Detalhes expande o monitor e os alertas de uso elevado de memória são informativos (não limitam a qualidade). Pausar atual preserva o checkpoint para Retomar; Encerrar atual cancela o trabalho, preservando as imagens já salvas. O controle verifica o trabalho exibido para evitar interromper outro que tenha iniciado. Quando o salvamento estiver desabilitado, não há pausa recuperável. A última aba é memorizada no navegador e no arquivo `config/studio_ui.json`, preservando a preferência entre VMs que utilizam a mesma biblioteca. Quem possui acesso ao link público também pode controlar a fila; não compartilhe o link com desconhecidos.
+**Rodapé fixo (v2.6.2):** indicadores de CPU/RAM/GPU e progresso atualizados aproximadamente a cada segundo, contagem da fila a cada 3 segundos e varredura de armazenamento a cada 3 minutos, em tarefas independentes. O painel visível não é substituído durante as atualizações: apenas valores e barras são atualizados no local. As leituras param de ser solicitadas quando a página está oculta; amostras desatualizadas são sinalizadas. O tempo restante (ETA) é uma projeção aproximada do progresso da tentativa atual, não uma garantia. O botão Detalhes expande o monitor e os alertas de uso elevado de memória são informativos (não limitam a qualidade). Pausar atual preserva o checkpoint para Retomar; Encerrar atual cancela o trabalho, preservando as imagens já salvas. O controle verifica o trabalho exibido para evitar interromper outro que tenha iniciado. Quando o salvamento estiver desabilitado, não há pausa recuperável. A última aba é memorizada no navegador e no arquivo `config/studio_ui.json`, preservando a preferência entre VMs que utilizam a mesma biblioteca. Quem possui acesso ao link público também pode controlar a fila; não compartilhe o link com desconhecidos.
 
 O limite de 500 é por trabalho; podem existir vários trabalhos pendentes. A fila não contorna a duração, disponibilidade de GPU ou limites de RAM do Colab, e não inicia uma VM nova por conta própria.
 

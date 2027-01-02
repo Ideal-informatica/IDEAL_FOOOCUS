@@ -13,6 +13,9 @@ from modules.studio_store import atomic_json, read_json
 
 GIB = 1024 ** 3
 ROOT = Path(__file__).resolve().parent.parent
+HARDWARE_INTERVAL = 1.0
+PROJECT_INTERVAL = 3.0
+STORAGE_INTERVAL = 180.0
 TAB_IDS = ("generate", "queue", "profiles", "prompts", "gallery", "loras")
 
 
@@ -109,11 +112,13 @@ class StatusMonitor:
             if self.clock() - self.last_access <= 90:
                 try:
                     value = sampler()
-                    self.data[key] = (value, self.clock(), None)
+                    with self.lock:
+                        self.data[key] = (value, self.clock(), None)
                 except Exception as exc:
                     # Keep last valid value and report stale data, not false zeroes.
-                    old, stamp, _ = self.data.get(key, (None, None, None))
-                    self.data[key] = (old, stamp, type(exc).__name__)
+                    with self.lock:
+                        old, stamp, _ = self.data.get(key, (None, None, None))
+                        self.data[key] = (old, stamp, type(exc).__name__)
             if self.stop.wait(interval):
                 break
 
@@ -123,13 +128,13 @@ class StatusMonitor:
             if not self.started:
                 self.started = True
                 for key, sampler, interval in (
-                    ("hardware", lambda: hardware_sample(self.temp_path), 5),
-                    ("project", lambda: project_sample(self.store), 10),
-                    ("storage", lambda: storage_sample(self.store.root), 180),
+                    ("hardware", lambda: hardware_sample(self.temp_path), HARDWARE_INTERVAL),
+                    ("project", lambda: project_sample(self.store), PROJECT_INTERVAL),
+                    ("storage", lambda: storage_sample(self.store.root), STORAGE_INTERVAL),
                 ):
                     threading.Thread(target=self._loop, args=(key, sampler, interval),
                                      name=f"ideal-monitor-{key}", daemon=True).start()
-        data = dict(self.data)
+            data = dict(self.data)
         return data, self.active(), self.clock()
 
 
@@ -163,12 +168,12 @@ def alert(p):
 
 
 def stat(label, value, severity=""):
-    return f'<span class="ideal-stat {severity}">{escape(label)} <b>{escape(value)}</b></span>'
+    return f'<span data-ideal-key="stat:{escape(label)}" class="ideal-stat {severity}">{escape(label)} <b>{escape(value)}</b></span>'
 
 
 def meter(label, value, p):
     p = min(100, max(0, float(p)))
-    return (f'<div class="ideal-meter-row"><div class="ideal-meter-label"><span>{escape(label)}</span>'
+    return (f'<div data-ideal-key="meter:{escape(label)}" class="ideal-meter-row"><div class="ideal-meter-label"><span>{escape(label)}</span>'
             f'<b>{escape(value)}</b></div><div class="ideal-meter" role="progressbar" aria-valuenow="{p:.0f}" '
             f'aria-label="{escape(label)}" aria-valuemin="0" aria-valuemax="100">'
             f'<div class="ideal-meter-fill {alert(p)}" style="width:{p:.1f}%"></div></div></div>')
@@ -183,7 +188,7 @@ def render_status(data, active, now, version):
         state = ("Encerrando" if active.get("stop_action") == "cancel" else "Pausando") if active.get("stopping") else "Gerando"
     else:
         state = "Aguardando" if project and project["pending"] else "Disponível"
-    stats.append(f'<span class="ideal-state">● {state}</span>')
+    stats.append(f'<span data-ideal-key="state" class="ideal-state">● {state}</span>')
     if hardware:
         gpu = hardware["gpu"]
         mode = hardware["mode"] or ("GPU" if gpu else "CPU / GPU indisponível")
@@ -246,26 +251,35 @@ def build_monitor(gr, root, worker, config, version):
     gr.HTML("", elem_id="ideal-footer-spacer")
     with gr.Column(elem_id="ideal-statusbar"):
         token = gr.State(None)
-        output = gr.HTML(render_status({}, None, time.monotonic(), version), elem_id="ideal-monitor-html")
+        controls = gr.State((False, False))
+        initial_markup = render_status({}, None, time.monotonic(), version)
+        # The visible component is never a Gradio callback result. Gradio can
+        # replace its hidden transport while the browser patches the stable UI.
+        gr.HTML(initial_markup, elem_id="ideal-monitor-html")
+        output = gr.HTML(initial_markup, elem_id="ideal-monitor-transport")
         with gr.Row(elem_id="ideal-status-actions"):
             refresh = gr.Button("Atualizar", elem_id="ideal-refresh", size="sm", scale=0, min_width=0)
             details = gr.Button("Detalhes", elem_id="ideal-details-toggle", size="sm", scale=0, min_width=0)
             pause = gr.Button("Pausar atual", interactive=False, elem_id="ideal-pause", size="sm", scale=0, min_width=0)
             end = gr.Button("Encerrar atual", interactive=False, elem_id="ideal-end", size="sm", scale=0, min_width=0)
             message = gr.Markdown("", elem_id="ideal-action-result")
-        def refresh_status():
+        def refresh_status(previous_controls):
             data, active, now = monitor.snapshot()
             stopping = bool(active and active.get("stopping"))
+            current = (bool(active and active["job_id"] and not stopping),
+                       bool(active and active.get("stop_action") != "cancel"))
+            previous = previous_controls or (False, False)
+            # Do not re-render interactive controls on every monitor tick.
+            updates = [gr.update(interactive=value) if value != old else gr.update()
+                       for value, old in zip(current, previous)]
             return (render_status(data, active, now, version),
-                    active["token"] if active else None,
-                    gr.update(interactive=bool(active and active["job_id"] and not stopping)),
-                    gr.update(interactive=bool(active and active.get("stop_action") != "cancel")))
+                    active["token"] if active else None, current, *updates)
         def action(expected, kind):
             try:
                 return worker.active_action(expected, kind)
             except (OSError, ValueError, RuntimeError) as exc:
                 return "Não foi possível controlar o trabalho: " + str(exc)
-        refresh.click(refresh_status, outputs=[output, token, pause, end], queue=False, show_progress="hidden")
+        refresh.click(refresh_status, inputs=[controls], outputs=[output, token, controls, pause, end], queue=False, show_progress="hidden")
         pause.click(lambda expected: action(expected, "pause"), token, message, queue=False, show_progress="hidden")
         end.click(lambda expected: action(expected, "cancel"), token, message, queue=False, show_progress="hidden")
         root.load(None, _js=(ROOT / "javascript/ideal_studio.js").read_text(encoding="utf-8"),
