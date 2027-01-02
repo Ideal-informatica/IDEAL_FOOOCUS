@@ -6,15 +6,15 @@ O inicializador usa o pacote público [ideal-tunnel](https://github.com/Ideal-in
 
 - **AUTO** (inclusive notebook permanente anterior): usa WireGuard se encontrar o perfil no Drive; na ausência dele mantém o acesso Gradio público anterior e avisa no console.
 - **WIREGUARD**: não abre compartilhamento Gradio. Na primeira conexão, se não houver perfil, informe o endpoint público (IP ou nome DNS sem a porta) e a chave **pública** do MikroTik nos campos do notebook. Os parâmetros são persistidos no perfil. A identidade privada é criada ou reutilizada localmente. Os campos de IP e porta do notebook também podem sobrescrever os valores salvos a partir da v2.6.4.
-- **WIREGUARD_DIRETO**: HTTPS no próprio Fooocus, sem Nginx; exige certificado de origem válido e login local. Veja a seção abaixo.
+- **WIREGUARD_DIRETO**: HTTPS em ponte TLS Python local (ALPN HTTP/1.1), sem Nginx; exige certificado de origem válido e login local. Veja a seção abaixo.
 - **GRADIO**: usa o compartilhamento original, independente do túnel.
 
-O Fooocus escuta em `127.0.0.1:7860`. O WireProxy encaminha exclusivamente esse serviço para a porta HTTP do perfil (padrão 7860) ou HTTPS (padrão 8443, no modo direto) no IP virtual do cliente. Não altera as rotas da VM do Colab nem publica a porta HTTP diretamente na Internet. O túnel inicia após o servidor web, é supervisionado e encerra com a célula. Em caso de queda do Colab, o domínio pode ficar indisponível até iniciar outra sessão autorizada.
+O Fooocus escuta em HTTP em `127.0.0.1:7860`. No modo direto, uma ponte TLS em `127.0.0.1:8443` termina HTTPS e repassa os dados ao Gradio com login, seguindo a arquitetura do IDEAL Tunnel Connector 1.2.0. O WireProxy encaminha apenas a ponte HTTPS para a porta virtual HTTPS do perfil (padrão 8443); HTTP fica exclusivamente em loopback. No modo WIREGUARD, encaminha apenas a porta HTTP do perfil (padrão 7860). Não altera as rotas da VM do Colab nem publica a porta HTTP diretamente na Internet. O túnel inicia após o servidor web, é supervisionado e encerra com a célula. Em caso de queda do Colab, o domínio pode ficar indisponível até iniciar outra sessão autorizada.
 
 Use o endereço de **Upstream Nginx** impresso no console, não assuma os IPs de exemplo abaixo. O log “roteador respondeu” confirma a sondagem pelo túnel, não o DNS ou o proxy.
 
 
-## Acesso direto sem concentrador Nginx (v2.6.3)
+## Acesso direto sem concentrador Nginx (v2.6.5)
 
 Escolha `MODO_ACESSO=WIREGUARD_DIRETO` no notebook atualizado. Não use essa modalidade com um redirecionamento do TCP/443 que já atenda outro serviço. Se necessário, o Cloudflare permite sobrescrever a porta de origem por hostname em uma Origin Rule e deixar a porta pública do usuário em 443.
 
@@ -43,7 +43,7 @@ Na primeira inicialização com um certificado válido, o Colab solicitará uma 
 
 ### MikroTik e Cloudflare
 
-O fluxo padrão é HTTPS público 443 > MikroTik dstnat > 10.77.77.2:8443 > WireGuard > 127.0.0.1:7860 (HTTPS). Confirme os endereços/portas no log. O Colab precisa primeiro completar o handshake com o MikroTik; examine somente dados públicos:
+O fluxo padrão é HTTPS público 443 > MikroTik dstnat > 10.77.77.2:8443 > WireGuard > 127.0.0.1:8443 (ponte TLS HTTPS) > 127.0.0.1:7860 (HTTP autenticado privado). Confirme os endereços/portas no log. O Colab precisa primeiro completar o handshake com o MikroTik; examine somente dados públicos:
 
 ```routeros
 /interface/wireguard/print proplist=name,listen-port,public-key
@@ -64,7 +64,7 @@ No Cloudflare, crie os registros DNS com proxy ativado e uma [Origin Rule](https
 
 ### Diagnóstico
 
-Um `/tool fetch` bem-sucedido do IP VPN do roteador para `https://IP_DO_COLAB:8443/` confirma o acesso local pelo túnel. Não comprova a conexão externa (NAT, SNI, TLS da Cloudflare). O IP privado sem protocolo/porta não é uma URL de teste válida para o modo direto. Para testar de um computador LAN, é necessário permitir especificamente esse fluxo e aplicar srcnat para o IP VPN do MikroTik, pois o WireProxy aceita apenas o IP do roteador. O certificado Origin CA não é confiável diretamente em navegadores; o acesso normal deve ocorrer por meio da Cloudflare com Full (strict).
+Um `/tool fetch` bem-sucedido do IP VPN do roteador para `https://IP_DO_COLAB:8443/` confirma o acesso local pelo túnel. Não comprova a conexão externa (NAT, SNI, TLS da Cloudflare). O IP privado sem protocolo/porta não é uma URL de teste válida para o modo direto. Use `https://10.77.77.2:8443/` para testar a porta correta (o certificado Origin CA não é confiável diretamente e não cobre o IP). Para diagnosticar com SNI, use `curl -vk --resolve ia.idealinformatica.shop:8443:10.77.77.2 https://ia.idealinformatica.shop:8443/` apenas na LAN, sem credenciais. A partir da 2.6.5 o log `[IDEAL TLS]` informa se a ponte e o certificado local foram validados, e registra falhas de negociação TLS sem exibir chaves ou senhas. Para testar de um computador LAN, é necessário permitir especificamente esse fluxo e aplicar srcnat para o IP VPN do MikroTik, pois o WireProxy aceita apenas o IP do roteador. O certificado Origin CA não é confiável diretamente em navegadores; o acesso normal deve ocorrer por meio da Cloudflare com Full (strict).
 
 A autenticação e o TLS de origem são obrigatórios no modo direto. A versão fixa do Gradio continua sendo a usada pelo Fooocus; não exponha a origem sem restrição. A conexão deve ser validada na infraestrutura real, pois a VM do Colab e o túnel são temporários.
 

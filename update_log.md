@@ -1,3 +1,10 @@
+# 2.6.5 · Ponte TLS compatível com o IDEAL Tunnel 1.2.0
+
+* O modo WIREGUARD_DIRETO recupera a ponte TLS em Python, com TLS 1.2/1.3 e ALPN HTTP/1.1. HTTP permanece privado no loopback e somente HTTPS é encaminhado no WireGuard.
+* Mantém a autenticação obrigatória, certificado de origem validado, chaves, perfis, porta VPN e domínios personalizados da 2.6.4; nenhum novo campo do notebook é necessário.
+* Valida certificado, SNI, ALPN e resposta HTTP da ponte antes de iniciar o túnel. Exibe motivos de falhas de handshake nos logs, sem imprimir chaves nem credenciais.
+* Teste local real do relay com TLS 1.2/1.3; a correção do erro externo 525 deve ser confirmada no Colab/MikroTik/Cloudflare.
+
 # 2.6.4 · Domínio e perfis WireGuard configuráveis
 
 * Novo campo `DOMINIO_FOOOCUS` e parâmetros de perfil, IP do cliente e do roteador, porta UDP e porta HTTPS virtual. Valores vazios preservam a configuração salva.

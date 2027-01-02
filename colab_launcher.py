@@ -22,6 +22,7 @@ TUNNEL_REPO = "https://github.com/Ideal-informatica/ideal-tunnel.git"
 TUNNEL_REV = "2fd32aa78cea589b144ac4dd61eb9b3627843d54"
 TUNNEL_DOMAIN = "ia.idealinformatica.shop"
 TUNNEL_LOCAL_PORT = 7860
+TUNNEL_LOCAL_TLS_PORT = 8443
 DIRECT_ACCESS = "WIREGUARD_DIRETO"
 
 
@@ -127,7 +128,7 @@ def prepare_tunnel(home, endpoint="", router_public_key="", direct=False, *, dom
             if tunnel.cert_kind != "origin":
                 raise RuntimeError("O modo direto exige um certificado de origem válido.")
             port = tunnel.config["https_port"]
-            tunnel.forward(TUNNEL_LOCAL_PORT, port)
+            tunnel.forward(TUNNEL_LOCAL_TLS_PORT, port)
             print(f"[IDEAL] Destino MikroTik (HTTPS da origem): {tunnel.config['client_ip']}:{port} (HTTPS)", flush=True)
             print("[IDEAL] Domínio: https://" + tunnel.config["domain"] + " (requer DNS, NAT e Cloudflare Access)", flush=True)
         else:
@@ -151,21 +152,24 @@ def configure_direct_access(env, tunnel, repo, home, profile="colab"):
     auth_path = profile_path(home, profile) / "fooocus_auth.json"
     ensure_auth = runpy.run_path(str(repo / "modules/direct_auth.py"))["ensure_auth"]
     ensure_auth(auth_path)
-    env.update(IDEAL_DIRECT_TLS="1", IDEAL_TLS_CERTFILE=str(tunnel.cert_path),
+    env.update(IDEAL_DIRECT_ACCESS="1", IDEAL_TLS_CERTFILE=str(tunnel.cert_path),
                IDEAL_TLS_KEYFILE=str(tunnel.key_path), IDEAL_DIRECT_AUTH_FILE=str(auth_path),
                IDEAL_TUNNEL_PRIVATE_ROOT=str(tunnel_root(home)))
 
 
 class TunnelSession:
     """Start after Gradio is listening; log readiness changes, stop with Fooocus."""
-    def __init__(self, tunnel):
+    def __init__(self, tunnel, bridge=None):
         self.tunnel = tunnel
+        self.bridge = bridge
         self.stop = threading.Event()
         self.thread = None
 
     def start(self):
         if self.thread is not None:
             return
+        if self.bridge is not None:
+            self.bridge.start()
         self.tunnel.connect()
         self.thread = threading.Thread(target=self._monitor, name="ideal-wireguard", daemon=True)
         self.thread.start()
@@ -174,6 +178,9 @@ class TunnelSession:
         previous = None
         while not self.stop.is_set():
             try:
+                if self.bridge is not None and not self.bridge.active:
+                    print("[IDEAL TLS] Ponte HTTPS encerrou. Reinicie a célula; nenhum HTTP público foi aberto.", flush=True)
+                    return
                 status = self.tunnel.status()
                 state = (bool(status["processo_ativo"]), bool(status["vpn"]))
             except Exception:
@@ -193,7 +200,11 @@ class TunnelSession:
         self.stop.set()
         if self.thread is not None:
             self.thread.join(timeout=5)
-        self.tunnel.close()
+        try:
+            self.tunnel.close()
+        finally:
+            if self.bridge is not None:
+                self.bridge.close()
 
 
 def git(folder, *args):
@@ -373,7 +384,7 @@ def main(pasta_drive="", modo_execucao="GPU", modo_acesso="AUTO", endpoint="", r
                default_save_metadata_to_images="True", default_output_format="png",
                path_outputs=str(outputs), IDEAL_PROMPTS_PATH=str(prompts),
                IDEAL_PROJECT_ROOT=str(root))
-    for key in ("IDEAL_DIRECT_TLS", "IDEAL_TLS_CERTFILE", "IDEAL_TLS_KEYFILE", "IDEAL_DIRECT_AUTH_FILE", "IDEAL_TUNNEL_PRIVATE_ROOT"):
+    for key in ("IDEAL_DIRECT_ACCESS", "IDEAL_DIRECT_TLS", "IDEAL_TLS_CERTFILE", "IDEAL_TLS_KEYFILE", "IDEAL_DIRECT_AUTH_FILE", "IDEAL_TUNNEL_PRIVATE_ROOT"):
         env.pop(key, None)
     configure_execution(env, mode, config)
     local_proxy_exceptions(env)
@@ -396,7 +407,7 @@ def main(pasta_drive="", modo_execucao="GPU", modo_acesso="AUTO", endpoint="", r
     if access == "GRADIO":
         print("Atenção: o link Gradio é público. Compartilhe-o apenas com pessoas de confiança.")
     else:
-        print("WireGuard direto: HTTPS no Fooocus, sem Nginx." if access == DIRECT_ACCESS else
+        print("WireGuard direto: ponte TLS Python com ALPN HTTP/1.1, sem Nginx." if access == DIRECT_ACCESS else
               "WireGuard: acesso privado ao Fooocus; proteja o domínio com autenticação no proxy/Cloudflare.")
         local_proxy_exceptions(os.environ)
     print("Cada clique em Gerar cria uma pasta. Mantenha esta célula em execução.")
@@ -432,6 +443,10 @@ def main(pasta_drive="", modo_execucao="GPU", modo_acesso="AUTO", endpoint="", r
                                                                    wireguard_port=wireguard_port, https_port=https_port))
                     if access == DIRECT_ACCESS:
                         configure_direct_access(env, tunnel_session.tunnel, repo, home, profile)
+                        Bridge = runpy.run_path(str(repo / "modules/tls_bridge.py"))["TLSBridgeProcess"]
+                        tunnel_session.bridge = Bridge(tunnel_session.tunnel.cert_path, tunnel_session.tunnel.key_path,
+                                                       tunnel_session.tunnel.config["domain"],
+                                                       TUNNEL_LOCAL_TLS_PORT, TUNNEL_LOCAL_PORT)
                 process = subprocess.Popen(command, cwd=repo, env=env, text=True, errors="replace",
                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 if monitor is not None:

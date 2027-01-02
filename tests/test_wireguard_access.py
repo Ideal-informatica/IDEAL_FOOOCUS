@@ -64,7 +64,7 @@ class WireGuardTests(unittest.TestCase):
                 self.assertIs(prepare_tunnel(home, direct=True), tunnel)
                 self.assertEqual(tunnel.config["tls_mode"], "origin")
                 tunnel.prepare_tls.assert_called_once()
-                tunnel.forward.assert_called_once_with(7860, 8443)
+                tunnel.forward.assert_called_once_with(8443, 8443)
 
     def test_configure_direct_environment(self):
         tunnel = SimpleNamespace(cert_path="/tmp/origin.pem", key_path="/tmp/origin.key")
@@ -72,7 +72,8 @@ class WireGuardTests(unittest.TestCase):
         with patch("colab_launcher.runpy.run_path", return_value={"ensure_auth": setup}):
             env = {}
             configure_direct_access(env, tunnel, Path("/repo"), Path("/drive"))
-        self.assertEqual(env["IDEAL_DIRECT_TLS"], "1")
+        self.assertEqual(env["IDEAL_DIRECT_ACCESS"], "1")
+        self.assertNotIn("IDEAL_DIRECT_TLS", env)
         self.assertEqual(env["IDEAL_TLS_CERTFILE"], tunnel.cert_path)
         setup.assert_called_once_with(tunnel_root(Path("/drive")) / "profiles/colab/fooocus_auth.json")
 
@@ -129,6 +130,19 @@ class WireGuardTests(unittest.TestCase):
             with patch("colab_launcher.runpy.run_path", return_value={"ensure_auth": setup}):
                 configure_direct_access({}, tunnel, Path("/repo"), home, "second")
             setup.assert_called_once_with(profile_path(home, "second") / "fooocus_auth.json")
+
+    def test_bridge_ready_before_tunnel_connect_and_closed_after(self):
+        events = Mock()
+        tunnel, bridge = events.tunnel, events.bridge
+        tunnel.status.return_value = dict(processo_ativo=True, vpn=True)
+        tunnel.config = {"domain": "ia2.example.com"}
+        bridge.active = True
+        session = TunnelSession(tunnel, bridge)
+        session.start()
+        session.close()
+        names = [call[0] for call in events.mock_calls]
+        self.assertLess(names.index("bridge.start"), names.index("tunnel.connect"))
+        self.assertLess(names.index("tunnel.close"), names.index("bridge.close"))
 
     def test_session_lifecycle(self):
         tunnel = Mock()

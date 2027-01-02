@@ -1175,11 +1175,14 @@ def dump_default_english_config():
 # dump_default_english_config()
 
 colab_startup = os.environ.get("IDEAL_COLAB_STARTUP") == "1"
+# Retain compatibility with the earlier native TLS launcher. The new direct
+# mode terminates TLS in a loopback bridge and still requires Gradio login.
 direct_tls = colab_startup and os.environ.get("IDEAL_DIRECT_TLS") == "1"
+direct_access = direct_tls or (colab_startup and os.environ.get("IDEAL_DIRECT_ACCESS") == "1")
 launch_auth = check_auth if (args_manager.args.share or args_manager.args.listen) and auth_enabled else None
 launch_tls = {}
 blocked = [constants.AUTH_FILENAME]
-if direct_tls:
+if direct_access:
     from modules.direct_auth import build_auth
     if args_manager.args.share or args_manager.args.listen != "127.0.0.1":
         raise RuntimeError("O HTTPS WireGuard direto deve escutar somente em loopback e sem --share.")
@@ -1189,7 +1192,8 @@ if direct_tls:
     launch_auth = build_auth(auth_path)
     # Only Gradio's own loopback API uses ssl_verify=False; the public endpoint
     # still serves the origin certificate, validated by Cloudflare Full (strict).
-    launch_tls = dict(ssl_certfile=cert, ssl_keyfile=key, ssl_verify=False)
+    if direct_tls:
+        launch_tls = dict(ssl_certfile=cert, ssl_keyfile=key, ssl_verify=False)
     blocked.extend([cert, key, auth_path, os.environ["IDEAL_TUNNEL_PRIVATE_ROOT"]])
 
 if colab_startup:
