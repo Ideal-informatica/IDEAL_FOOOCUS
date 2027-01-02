@@ -1,0 +1,43 @@
+name: Publicar IDEAL Fooocus v2.6.0
+'on':
+  push:
+    branches:
+      - release/ideal-2.6.0
+permissions:
+  contents: write
+jobs:
+  publicar:
+    if: github.repository == 'Ideal-informatica/IDEAL_FOOOCUS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publicar versão da main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: '58522e6b6fbc5cc4e2c70e1b1df72b84651f0315'
+        shell: bash
+        run: |
+          set -euo pipefail
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v2.6.0" --jq '.[] | select(.ref == "refs/tags/v2.6.0") | .object.sha')
+          if [[ -n "$refs" && "$refs" != "$TARGET" ]]; then
+            echo 'A tag já aponta para outra revisão.'
+            exit 1
+          fi
+          cat > notes.md <<'NOTAS'
+          ## IDEAL Studio — Produção de imagens em massa
+
+          - Fila persistente com pausa, retomada, cancelamento de pendências e recuperação após queda da VM.
+          - Até 500 imagens por trabalho e lotes de 1 a 20. Importação TXT/CSV de múltiplos prompts, contagem e seed por linha.
+          - Perfis de influenciadores com identidade fixa, referência facial opcional via FaceSwap, modelos, LoRAs e opções salvas.
+          - Biblioteca de prompts, galeria paginada, favoritos, comparação de imagens com metadados e exportação ZIP.
+          - Coleções LoRA e monitor de CPU, RAM, GPU, disco e desempenho.
+          - Preserva o armazenamento do Drive, cache de modelos, nomenclatura brasileira e fluxo original de CPU/GPU.
+
+          **Não é necessário atualizar o notebook permanente.** Reinicie a execução; a célula carrega a main automaticamente. Abra IDEAL Studio abaixo dos controles originais.
+
+          Recuperação por imagem base; Enhance retoma do último lote completo e pode repetir arquivos da tentativa interrompida, sem sobrescrever os anteriores. Use apenas uma VM por biblioteca. A recuperação depende da disponibilidade do Colab e não elimina seus limites. A referência ajuda, mas não garante identidade facial perfeita. Proteja o link público.
+
+          Validação local: 69 testes executados, 68 aprovados e 1 ignorado. Os testes de persistência e callbacks foram executados; geração real com GPU/CPU, integração com Google Drive e interface no Colab ainda precisam de validação.
+          NOTAS
+          gh release create v2.6.0 --repo "$GITHUB_REPOSITORY" --target "$TARGET" --title 'IDEAL Fooocus v2.6.0 — IDEAL Studio' --notes-file notes.md
+          gh release view v2.6.0 --repo "$GITHUB_REPOSITORY" --json url,isDraft
