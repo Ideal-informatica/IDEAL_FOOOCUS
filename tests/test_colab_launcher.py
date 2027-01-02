@@ -64,6 +64,9 @@ class TestColabLauncher(unittest.TestCase):
         self.assertIn('runpy.run_path', code)
         self.assertIn('MODO_EXECUCAO = "GPU" #@param ["GPU", "CPU"]', code)
         self.assertIn('"MODO_EXECUCAO": MODO_EXECUCAO', code)
+        for field in ("DOMINIO_FOOOCUS", "WIREGUARD_PROFILE", "WIREGUARD_CLIENT_IP",
+                      "WIREGUARD_ROUTER_IP", "WIREGUARD_PORT", "WIREGUARD_HTTPS_PORT"):
+            self.assertIn(f'"{field}": {field}', code)
         self.assertNotIn('pip install', code)
         self.assertNotIn('drive.mount', code)
         self.assertNotIn('getpass', code)
@@ -134,7 +137,9 @@ class TestColabLauncher(unittest.TestCase):
         launcher = Mock()
         exec(compile(ast.Module(body=[footer], type_ignores=[]), "launcher.py", "exec"),
              {"__name__": "__main__", "main": launcher, "PASTA_DRIVE": "IDEAL_FOOOCUS"})
-        launcher.assert_called_once_with("IDEAL_FOOOCUS", "GPU", "AUTO", "", "")
+        launcher.assert_called_once_with("IDEAL_FOOOCUS", "GPU", "AUTO", "", "",
+                                         domain="", profile="colab", client_ip="", router_ip="",
+                                         wireguard_port="", https_port="")
 
 
 class TestExpansionGuard(unittest.TestCase):

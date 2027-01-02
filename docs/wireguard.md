@@ -1,11 +1,11 @@
-# Acesso pelo domínio ia.idealinformatica.shop
+# Acesso por domínio configurável via WireGuard
 
 ## Colab
 
 O inicializador usa o pacote público [ideal-tunnel](https://github.com/Ideal-informatica/ideal-tunnel) v1.3.1, com revisão fixada, sem instalar o Gradio do demo. O perfil existente em `Meu Drive/IDEAL/IDEAL-Tunnel-Connector/profiles/colab` é reutilizado. Não compartilhe essa pasta: contém chaves privadas. Pare o notebook de laboratório antes de conectar o Fooocus com a mesma identidade.
 
 - **AUTO** (inclusive notebook permanente anterior): usa WireGuard se encontrar o perfil no Drive; na ausência dele mantém o acesso Gradio público anterior e avisa no console.
-- **WIREGUARD**: não abre compartilhamento Gradio. Na primeira conexão, se não houver perfil, informe o endpoint público (IP ou nome DNS sem a porta) e a chave **pública** do MikroTik nos campos do notebook. Os parâmetros são persistidos no perfil. A identidade privada é criada ou reutilizada localmente. Para configurações personalizadas de porta UDP e IP VPN, configure primeiro o perfil no laboratório do IDEAL Tunnel.
+- **WIREGUARD**: não abre compartilhamento Gradio. Na primeira conexão, se não houver perfil, informe o endpoint público (IP ou nome DNS sem a porta) e a chave **pública** do MikroTik nos campos do notebook. Os parâmetros são persistidos no perfil. A identidade privada é criada ou reutilizada localmente. Os campos de IP e porta do notebook também podem sobrescrever os valores salvos a partir da v2.6.4.
 - **WIREGUARD_DIRETO**: HTTPS no próprio Fooocus, sem Nginx; exige certificado de origem válido e login local. Veja a seção abaixo.
 - **GRADIO**: usa o compartilhamento original, independente do túnel.
 
@@ -18,9 +18,26 @@ Use o endereço de **Upstream Nginx** impresso no console, não assuma os IPs de
 
 Escolha `MODO_ACESSO=WIREGUARD_DIRETO` no notebook atualizado. Não use essa modalidade com um redirecionamento do TCP/443 que já atenda outro serviço. Se necessário, o Cloudflare permite sobrescrever a porta de origem por hostname em uma Origin Rule e deixar a porta pública do usuário em 443.
 
+### Parâmetros do Colab (v2.6.4)
+
+Abra o notebook atualizado uma vez para receber os novos campos. O notebook anterior continua funcionando com os padrões, mas não mostra os novos campos automaticamente.
+
+| Campo | Valor e finalidade |
+|---|---|
+| `DOMINIO_FOOOCUS` | Hostname ou URL HTTPS sem porta/caminho. Vazio reutiliza o domínio salvo (primeiro perfil: `ia.idealinformatica.shop`). |
+| `WIREGUARD_PROFILE` | Nome do perfil no Drive, padrão `colab`. Cada perfil tem configuração, identidade, certificado e login separados. |
+| `WIREGUARD_ENDPOINT` | IP público ou DNS não-proxy do MikroTik, sem esquema e porta. Vazio reutiliza o valor salvo. |
+| `WIREGUARD_ROUTER_PUBLIC_KEY` | Chave **pública** da interface WireGuard do MikroTik. Vazio reutiliza a chave salva. |
+| `WIREGUARD_CLIENT_IP` | IP VPN exclusivo da sessão, padrão `10.77.77.2`. |
+| `WIREGUARD_ROUTER_IP` | IP VPN do MikroTik, padrão `10.77.77.1`. |
+| `WIREGUARD_PORT` | Porta UDP da interface do MikroTik, padrão `51820`. |
+| `WIREGUARD_HTTPS_PORT` | Porta virtual HTTPS do cliente, padrão `8443`. Não é a porta WAN pública. |
+
+Campos vazios preservam os valores existentes. Cada conta Google tem seu próprio Drive. Para sessões simultâneas na mesma conta, selecione perfis diferentes e bibliotecas independentes para evitar concorrência na fila persistente. Em qualquer caso, atribua IPs WireGuard e identidades distintas; cadastre cada chave pública em seu próprio peer com allowed-address /32. Não reutilize identidade ativa em duas sessões.
+
 ### Certificado e login
 
-Confira no Google Drive a pasta privada `Meu Drive/IDEAL/IDEAL-Tunnel-Connector/profiles/colab/ssl`. Se já houver `origin.pem` e `origin.key` válidos para o domínio, eles serão reutilizados. Se não houver, em Cloudflare > SSL/TLS > Origin Server, crie um certificado Origin CA para **ia.idealinformatica.shop** (PEM) e salve somente o certificado como `origin.pem` e a chave correspondente como `origin.key` nessa pasta. Nunca envie chaves privadas por chat, não versione nem compartilhe a pasta. A opção Full (strict) não aceita um certificado autoassinado comum.
+Confira no Google Drive a pasta privada `Meu Drive/IDEAL/IDEAL-Tunnel-Connector/profiles/<WIREGUARD_PROFILE>/ssl` (por padrão `colab/ssl`). Se já houver `origin.pem` e `origin.key` válidos para o domínio, eles serão reutilizados. Se não houver, em Cloudflare > SSL/TLS > Origin Server, crie um certificado Origin CA para o domínio escolhido (PEM) e salve somente o certificado como `origin.pem` e a chave correspondente como `origin.key` nessa pasta. Nunca envie chaves privadas por chat, não versione nem compartilhe a pasta. A opção Full (strict) não aceita um certificado autoassinado comum.
 
 Na primeira inicialização com um certificado válido, o Colab solicitará uma senha local para o usuário `ideal`, com pelo menos 12 caracteres e confirmação. A senha não será impressa e o login será persistido como hash com sal no perfil privado. Para acrescentar controle de acesso antes da origem, configure Cloudflare Access para seu endereço de e-mail. O modo direto não cria link Gradio público.
 
@@ -36,7 +53,18 @@ O fluxo padrão é HTTPS público 443 > MikroTik dstnat > 10.77.77.2:8443 > Wire
 
 Configure a regra de dstnat somente para o serviço correto, restringindo a origem aos IPs oficiais da Cloudflare (lista atualizada em https://www.cloudflare.com/ips/), IP público e TCP/443. Faça srcnat **restrito a essa mesma conexão** para o endereço WireGuard do roteador, pois o cliente tem AllowedIPs /32 do roteador. Aplique o filtro forward somente para o fluxo autorizado, preservando os demais serviços. Não exponha o backend TCP diretamente a toda a internet. As regras dependem da interface WAN, WireGuard, firewall e IPs reais; não devem ser aplicadas cegamente.
 
-Aponte o DNS do subdomínio para seu IP público com proxy ativado (nuvem laranja); mantenha SSL/TLS Full (strict), redirecionamento para HTTPS e Cloudflare Access. Não é necessária DMZ nem abertura de uma segunda porta Gradio pública. Sem um concentrador, apenas o serviço HTTPS que for encaminhado por esse TCP/443 estará acessível por essa rota.
+Aponte o DNS do subdomínio para seu IP público com proxy ativado (nuvem laranja); mantenha SSL/TLS Full (strict), redirecionamento para HTTPS e Cloudflare Access. Não é necessária DMZ nem abertura de uma segunda porta Gradio pública. Sem um concentrador, uma mesma combinação IP/porta WAN de um dstnat não distingue hostnames. Para múltiplas contas, use uma porta de origem WAN exclusiva por domínio; a URL pública continua em HTTPS/443. Exemplo:
+
+| Host público | Porta TCP de origem no MikroTik | Destino VPN |
+|---|---:|---|
+| `ia.idealinformatica.shop` | 443 | `10.77.77.2:8443` |
+| `ia2.idealinformatica.shop` | 8443 | `10.77.77.3:8443` |
+
+No Cloudflare, crie os registros DNS com proxy ativado e uma [Origin Rule](https://developers.cloudflare.com/rules/origin-rules/) para o segundo hostname, sobrescrevendo apenas a porta de destino para 8443. Mantenha Full (strict) e Access para os dois domínios, certificados correspondentes e regras de dstnat/srcnat restritas aos IPs da Cloudflare. Confirme que a porta WAN escolhida está livre antes de adicionar regras. O notebook não cria peers, NAT, DNS ou políticas Cloudflare automaticamente.
+
+### Diagnóstico
+
+Um `/tool fetch` bem-sucedido do IP VPN do roteador para `https://IP_DO_COLAB:8443/` confirma o acesso local pelo túnel. Não comprova a conexão externa (NAT, SNI, TLS da Cloudflare). O IP privado sem protocolo/porta não é uma URL de teste válida para o modo direto. Para testar de um computador LAN, é necessário permitir especificamente esse fluxo e aplicar srcnat para o IP VPN do MikroTik, pois o WireProxy aceita apenas o IP do roteador. O certificado Origin CA não é confiável diretamente em navegadores; o acesso normal deve ocorrer por meio da Cloudflare com Full (strict).
 
 A autenticação e o TLS de origem são obrigatórios no modo direto. A versão fixa do Gradio continua sendo a usada pelo Fooocus; não exponha a origem sem restrição. A conexão deve ser validada na infraestrutura real, pois a VM do Colab e o túnel são temporários.
 

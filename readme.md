@@ -2,7 +2,7 @@
 <img src="https://github.com/lllyasviel/Fooocus/assets/19834515/483fb86d-c9a2-4c20-997c-46dafc124f25">
 </div>
 
-# IDEAL Fooocus 2.6.3
+# IDEAL Fooocus 2.6.4
 
 [Abrir no Google Colab](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb) · [Guia em português](#colab)
 
@@ -121,7 +121,7 @@ See also the common problems and troubleshoots [here](troubleshoot.md).
 
 1. Selecione o ambiente 2026.04 com Python 3.12. Use GPU T4 com `MODO_EXECUCAO=GPU` ou selecione CPU (sem acelerador) no Colab e `MODO_EXECUCAO=CPU` na célula. Execute e autorize o Google Drive.
 2. O notebook usa a pasta `Meu Drive/IDEAL_FOOOCUS` ou reutiliza `IDEAL_FOOOCUS_COLAB` se já existir. Se as duas existirem, prioriza a que já contém o Realistic. Em caso de empate usa `IDEAL_FOOOCUS`. O campo `PASTA_DRIVE` permite escolher manualmente.
-3. Selecione `MODO_ACESSO=AUTO` (reutiliza WireGuard se o perfil já existir), `WIREGUARD` (HTTP privado via proxy), `WIREGUARD_DIRETO` (HTTPS nativo via MikroTik, sem proxy) ou `GRADIO` (link público original). Para usar **ia.idealinformatica.shop**, siga o [guia WireGuard, MikroTik e Nginx](docs/wireguard.md). Proteja o acesso no proxy antes de publicar.
+3. Selecione `MODO_ACESSO=AUTO` (reutiliza WireGuard se o perfil já existir), `WIREGUARD` (HTTP privado via proxy), `WIREGUARD_DIRETO` (HTTPS nativo via MikroTik, sem proxy) ou `GRADIO` (link público original). Para definir o domínio em `DOMINIO_FOOOCUS` e executar contas simultâneas com IPs/perfis distintos, siga o [guia WireGuard, MikroTik e Nginx](docs/wireguard.md). Proteja o acesso no proxy antes de publicar.
 4. Clique em **Gerar**. Em **Histórico da geração**, abra o registro do lote. Também é possível consultar `log.html` no computador mantendo as imagens na mesma pasta.
 
 **Notebook permanente:** a partir da v2.5.7, salve uma cópia deste notebook uma única vez. A célula busca `colab_launcher.py` diretamente da branch `main` a cada execução, atualiza o código e lê `requirements_colab.txt`. As próximas melhorias devem ser publicadas no repositório, sem novas células ou notebooks. Reinicie a execução para receber atualizações. Cópias locais com alterações ou commits próprios são preservadas e uma nova cópia é usada, mantendo a biblioteca do Drive.

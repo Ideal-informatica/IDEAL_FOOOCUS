@@ -1,5 +1,9 @@
 """Inicializador mantido no GitHub. Executado pela célula permanente do Colab."""
 import os
+import json
+import re
+import ipaddress
+from urllib.parse import urlsplit
 from collections import deque
 import shutil
 import runpy
@@ -26,12 +30,61 @@ def tunnel_root(home):
     return home / "IDEAL" / "IDEAL-Tunnel-Connector"
 
 
-def resolve_access(home, mode, endpoint="", router_public_key=""):
+def profile_path(home, profile="colab"):
+    profile = profile.strip() or "colab"
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", profile):
+        raise ValueError("WIREGUARD_PROFILE: use apenas letras, números, hífen e sublinhado.")
+    return tunnel_root(home) / "profiles" / profile
+
+
+def normalize_domain(value):
+    value = value.strip()
+    if not value:
+        return ""
+    parsed = urlsplit(value if "://" in value else "https://" + value)
+    domain = parsed.hostname or ""
+    labels = domain.split(".")
+    if (parsed.scheme != "https" or parsed.netloc.lower() != domain
+            or parsed.path not in ("", "/") or parsed.query or parsed.fragment
+            or len(domain) > 253 or len(labels) < 2
+            or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                       for label in labels)
+            or labels[-1].isdigit()):
+        raise ValueError("DOMINIO_FOOOCUS: informe um domínio ou URL https:// sem porta ou caminho.")
+    return domain
+
+
+def tunnel_overrides(home, endpoint="", router_public_key="", *, domain="", profile="colab",
+                     client_ip="", router_ip="", wireguard_port="", https_port=""):
+    path = profile_path(home, profile) / "config.json"
+    stored = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    overrides = {}
+    domain = normalize_domain(domain)
+    if domain or not stored.get("domain"):
+        overrides["domain"] = domain or TUNNEL_DOMAIN
+    for key, value in (("endpoint", endpoint), ("router_public_key", router_public_key)):
+        if value.strip():
+            overrides[key] = value.strip()
+    if "endpoint" in overrides and not re.fullmatch(r"[A-Za-z0-9.-]+", overrides["endpoint"]):
+        raise ValueError("WIREGUARD_ENDPOINT: informe o IP público ou DNS sem https:// e sem porta.")
+    for key, value in (("client_ip", client_ip), ("router_ip", router_ip)):
+        if str(value).strip():
+            overrides[key] = str(ipaddress.IPv4Address(str(value).strip()))
+    for key, value in (("wireguard_port", wireguard_port), ("https_port", https_port)):
+        if str(value).strip():
+            port = int(value)
+            if not 1 <= port <= 65535:
+                raise ValueError(f"{key}: informe uma porta entre 1 e 65535.")
+            overrides[key] = port
+    return overrides
+
+
+def resolve_access(home, mode, endpoint="", router_public_key="", *, profile="colab"):
     if mode not in ("AUTO", "WIREGUARD", DIRECT_ACCESS, "GRADIO"):
         raise ValueError("MODO_ACESSO deve ser AUTO, WIREGUARD, WIREGUARD_DIRETO ou GRADIO.")
     if mode == "GRADIO":
         return mode
-    profile = tunnel_root(home) / "profiles" / "colab" / "config.json"
+    profile = profile_path(home, profile) / "config.json"
     if profile.is_file() or (endpoint.strip() and router_public_key.strip()):
         return DIRECT_ACCESS if mode == DIRECT_ACCESS else "WIREGUARD"
     if mode in ("WIREGUARD", DIRECT_ACCESS) or endpoint.strip() or router_public_key.strip():
@@ -41,29 +94,32 @@ def resolve_access(home, mode, endpoint="", router_public_key=""):
     return "GRADIO"
 
 
-def prepare_tunnel(home, endpoint="", router_public_key="", direct=False):
+def prepare_tunnel(home, endpoint="", router_public_key="", direct=False, *, domain="",
+                   profile="colab", client_ip="", router_ip="", wireguard_port="", https_port=""):
+    profile_dir = profile_path(home, profile)
+    overrides = tunnel_overrides(home, endpoint, router_public_key, domain=domain, profile=profile,
+                                 client_ip=client_ip, router_ip=router_ip,
+                                 wireguard_port=wireguard_port, https_port=https_port)
     # Pin the connector code. Do not install the demo extra (Gradio 5/6).
     subprocess.run([PYTHON, "-m", "pip", "install",
                     f"ideal-tunnel-connector @ git+{TUNNEL_REPO}@{TUNNEL_REV}"], check=True)
     from ideal_tunnel import TunnelConnector
-    overrides = {"domain": TUNNEL_DOMAIN}
-    if endpoint.strip():
-        overrides["endpoint"] = endpoint.strip()
-    if router_public_key.strip():
-        overrides["router_public_key"] = router_public_key.strip()
-    tunnel = TunnelConnector(tunnel_root(home), "colab", overrides)
+    tunnel = TunnelConnector(tunnel_root(home), profile_dir.name, overrides)
     try:
         # Keep the profile's stored extra services intact, but expose only Fooocus
         # in this runtime. HTTP is private inside the encrypted WireGuard path;
         # HTTPS and authentication belong at the existing reverse proxy.
         tunnel.config["extra_services"] = []
         tunnel.config["reconnect"] = True
+        print("[IDEAL] Perfil WireGuard:", profile_dir.name, flush=True)
+        print(f"[IDEAL] Endpoint: {tunnel.config['endpoint']}:{tunnel.config['wireguard_port']} (UDP)", flush=True)
+        print(f"[IDEAL] IP cliente: {tunnel.config['client_ip']}/32 | Roteador: {tunnel.config['router_ip']}", flush=True)
         print("[IDEAL] Chave pública WireGuard:", tunnel.prepare_identity(), flush=True)
         if direct:
             # Use the original connector's certificate storage; do not accept
             # a self-signed fallback for a Cloudflare Full (strict) origin.
             tunnel.config["tls_mode"] = "origin"
-            cert_dir = tunnel_root(home) / "profiles" / "colab" / "ssl"
+            cert_dir = profile_dir / "ssl"
             if not (cert_dir / "origin.pem").is_file() or not (cert_dir / "origin.key").is_file():
                 raise RuntimeError(f"Certificado de origem ausente. Salve origin.pem e origin.key em {cert_dir} "
                                    "e execute novamente. Não compartilhe a chave privada.")
@@ -72,13 +128,13 @@ def prepare_tunnel(home, endpoint="", router_public_key="", direct=False):
                 raise RuntimeError("O modo direto exige um certificado de origem válido.")
             port = tunnel.config["https_port"]
             tunnel.forward(TUNNEL_LOCAL_PORT, port)
-            print(f"[IDEAL] Destino MikroTik TCP 443: {tunnel.config['client_ip']}:{port} (HTTPS)", flush=True)
-            print("[IDEAL] Domínio: https://" + TUNNEL_DOMAIN + " (requer DNS, NAT e Cloudflare Access)", flush=True)
+            print(f"[IDEAL] Destino MikroTik (HTTPS da origem): {tunnel.config['client_ip']}:{port} (HTTPS)", flush=True)
+            print("[IDEAL] Domínio: https://" + tunnel.config["domain"] + " (requer DNS, NAT e Cloudflare Access)", flush=True)
         else:
             port = tunnel.config["http_port"]
             tunnel.forward(TUNNEL_LOCAL_PORT, port)
             print(f"[IDEAL] Upstream Nginx: http://{tunnel.config['client_ip']}:{port}", flush=True)
-            print("[IDEAL] Domínio: https://" + TUNNEL_DOMAIN + " (requer DNS, proxy e autenticação configurados)", flush=True)
+            print("[IDEAL] Domínio: https://" + tunnel.config["domain"] + " (requer DNS, proxy e autenticação configurados)", flush=True)
         return tunnel
     except BaseException:
         tunnel.close()
@@ -91,8 +147,8 @@ def access_flags(access):
     return ["--share"]
 
 
-def configure_direct_access(env, tunnel, repo, home):
-    auth_path = tunnel_root(home) / "profiles" / "colab" / "fooocus_auth.json"
+def configure_direct_access(env, tunnel, repo, home, profile="colab"):
+    auth_path = profile_path(home, profile) / "fooocus_auth.json"
     ensure_auth = runpy.run_path(str(repo / "modules/direct_auth.py"))["ensure_auth"]
     ensure_auth(auth_path)
     env.update(IDEAL_DIRECT_TLS="1", IDEAL_TLS_CERTFILE=str(tunnel.cert_path),
@@ -124,7 +180,7 @@ class TunnelSession:
                 state = (False, False)
             if state != previous:
                 if state[1]:
-                    print("[IDEAL] WireGuard ativo (roteador respondeu). Teste https://" + TUNNEL_DOMAIN, flush=True)
+                    print("[IDEAL] WireGuard ativo (roteador respondeu). Teste https://" + self.tunnel.config["domain"], flush=True)
                 elif state[0]:
                     print("[IDEAL] WireGuard iniciado; aguardando resposta do MikroTik. "
                           "Confira peer, UDP e firewall se persistir.", flush=True)
@@ -257,7 +313,8 @@ def configure_execution(env, mode, config):
     return env
 
 
-def main(pasta_drive="", modo_execucao="GPU", modo_acesso="AUTO", endpoint="", router_public_key=""):
+def main(pasta_drive="", modo_execucao="GPU", modo_acesso="AUTO", endpoint="", router_public_key="",
+         *, domain="", profile="colab", client_ip="", router_ip="", wireguard_port="", https_port=""):
     from google.colab import drive
 
     mode = normalize_mode(modo_execucao)
@@ -274,7 +331,7 @@ def main(pasta_drive="", modo_execucao="GPU", modo_acesso="AUTO", endpoint="", r
     if not home.is_dir():
         raise RuntimeError("O Drive não foi montado. Verifique a autorização.")
 
-    access = resolve_access(home, modo_acesso, endpoint, router_public_key)
+    access = resolve_access(home, modo_acesso, endpoint, router_public_key, profile=profile)
     print("[IDEAL] Acesso:", access, flush=True)
 
     # As duas versões anteriores usavam nomes diferentes. Nunca mover ou apagar uma biblioteca.
@@ -369,9 +426,12 @@ def main(pasta_drive="", modo_execucao="GPU", modo_acesso="AUTO", endpoint="", r
             try:
                 if access in ("WIREGUARD", DIRECT_ACCESS):
                     tunnel_session = TunnelSession(prepare_tunnel(home, endpoint, router_public_key,
-                                                                   direct=access == DIRECT_ACCESS))
+                                                                   direct=access == DIRECT_ACCESS,
+                                                                   domain=domain, profile=profile,
+                                                                   client_ip=client_ip, router_ip=router_ip,
+                                                                   wireguard_port=wireguard_port, https_port=https_port))
                     if access == DIRECT_ACCESS:
-                        configure_direct_access(env, tunnel_session.tunnel, repo, home)
+                        configure_direct_access(env, tunnel_session.tunnel, repo, home, profile)
                 process = subprocess.Popen(command, cwd=repo, env=env, text=True, errors="replace",
                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 if monitor is not None:
@@ -415,4 +475,10 @@ def main(pasta_drive="", modo_execucao="GPU", modo_acesso="AUTO", endpoint="", r
 if __name__ == "__main__":
     main(globals().get("PASTA_DRIVE", ""), globals().get("MODO_EXECUCAO", "GPU"),
          globals().get("MODO_ACESSO", "AUTO"), globals().get("WIREGUARD_ENDPOINT", ""),
-         globals().get("WIREGUARD_ROUTER_PUBLIC_KEY", ""))
+         globals().get("WIREGUARD_ROUTER_PUBLIC_KEY", ""),
+         domain=globals().get("DOMINIO_FOOOCUS", ""),
+         profile=globals().get("WIREGUARD_PROFILE", "colab"),
+         client_ip=globals().get("WIREGUARD_CLIENT_IP", ""),
+         router_ip=globals().get("WIREGUARD_ROUTER_IP", ""),
+         wireguard_port=globals().get("WIREGUARD_PORT", ""),
+         https_port=globals().get("WIREGUARD_HTTPS_PORT", ""))

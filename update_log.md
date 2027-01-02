@@ -1,3 +1,10 @@
+# 2.6.4 · Domínio e perfis WireGuard configuráveis
+
+* Novo campo `DOMINIO_FOOOCUS` e parâmetros de perfil, IP do cliente e do roteador, porta UDP e porta HTTPS virtual. Valores vazios preservam a configuração salva.
+* Cada perfil usa suas próprias chaves, certificado de origem e login; os logs mostram o domínio e os endereços efetivos.
+* Guia de sessões simultâneas com peers exclusivos e portas de origem distintas no Cloudflare/MikroTik. Mantém compatibilidade com notebooks anteriores e o modo direto com TLS obrigatório.
+* Para visualizar os novos campos, abra a versão atualizada do notebook uma vez. DNS, NAT, certificados e acesso externo exigem configuração e validação no ambiente do usuário.
+
 # 2.6.3 · HTTPS direto por WireGuard
 
 * Novo modo `WIREGUARD_DIRETO`: HTTPS nativo em loopback no Fooocus, túnel TCP para a porta HTTPS virtual do Colab e possibilidade de redirecionar o TCP/443 do MikroTik sem Nginx.
