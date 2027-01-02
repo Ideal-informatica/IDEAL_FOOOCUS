@@ -99,6 +99,7 @@ class EventBuffer:
     def __init__(self):
         self._events = []
         self._lock = threading.Lock()
+        self.observer = None
 
     def __len__(self):
         with self._lock:
@@ -120,6 +121,8 @@ class EventBuffer:
                 # when Colab/browser networking falls behind inference.
                 self._events[:] = [item for item in self._events if item[0] != flag]
             self._events.append(event)
+        if self.observer is not None:
+            self.observer(event)
 
     def __deepcopy__(self, memo):
         clone = type(self)()

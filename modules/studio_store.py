@@ -178,7 +178,7 @@ class ProjectStore:
             if action == "pause" and status == "queued":
                 self.change(job_id, status="paused")
             elif action == "resume" and status in ("paused", "failed"):
-                self.change(job_id, status="queued", error=None)
+                self.change(job_id, status="queued", error=None, requested_action=None)
             elif action == "cancel" and status in ("queued", "paused", "failed"):
                 self.change(job_id, status="cancelled")
             else:
@@ -215,7 +215,9 @@ class ProjectStore:
             # Only an acquired session recovers unfinished work.
             for job in self.jobs():
                 if job["status"] == "running":
-                    self.change(job["id"], status="queued", recovered_at=now())
+                    action = job.get("requested_action")
+                    status = {"pause": "paused", "cancel": "cancelled"}.get(action, "queued")
+                    self.change(job["id"], status=status, recovered_at=now(), requested_action=None)
             return True
 
     def heartbeat(self):

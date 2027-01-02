@@ -2,6 +2,7 @@ import os
 import threading
 import atexit
 import time
+import uuid
 from pathlib import Path
 
 from extras.inpaint_mask import generate_mask_from_image, SAMOptions
@@ -27,6 +28,8 @@ class AsyncTask:
         self.batched_results = False
         self.batch_summary = None
         self.queue_job_id = None
+        self.stop_action = None
+        self.live_status = {}
         self.resume_offset = 0
         self.resume_generated = 0
         self.checkpoint_batch = None
@@ -265,18 +268,85 @@ def submit(task):
         _attached[job["id"]] = task
 
 
+def begin_live_status(task, job=None, started=None):
+    """Publish small immutable telemetry snapshots without reading Drive."""
+    requested = job["requested"] if job else task.image_number
+    offset = job["next_index"] if job else 0
+    generated = job["generated"] if job else 0
+    percent = 100 * offset / max(1, requested)
+    task.live_status = dict(token=f'{job["id"]}:{job.get("attempts", 0)}' if job else uuid.uuid4().hex,
+                            job_id=job["id"] if job else None,
+                            title=job["title"] if job else "Geração local",
+                            requested=requested, processed=offset, generated=generated,
+                            percent=percent, baseline=percent, phase="Preparando trabalho",
+                            started=time.monotonic() if started is None else started)
+    if not isinstance(task.yields, batch_generation.EventBuffer):
+        task.yields = batch_generation.EventBuffer()
+
+    def observe(event):
+        if event[0] == "preview":
+            percentage, phase, _ = event[1]
+            task.live_status = {**task.live_status,
+                                "percent": max(task.live_status["percent"], min(100, float(percentage))),
+                                "phase": str(phase)[:160]}
+    task.yields.observer = observe
+
+
+def active_status():
+    # No queue lock or Drive reads: safe even when saving a large batch.
+    task = _active_task
+    if task is None or not task.live_status:
+        return None
+    live = dict(task.live_status)
+    if not live["job_id"] and task.batch_summary:
+        live.update(processed=task.batch_summary.get("processed", 0),
+                    generated=task.batch_summary.get("generated", 0))
+    live.update(elapsed=max(0, time.monotonic() - live["started"]),
+                stopping=task.last_stop == "stop", stop_action=task.stop_action)
+    if live["stopping"]:
+        live["phase"] = "Encerrando trabalho" if task.stop_action == "cancel" else "Pausa solicitada"
+    return live
+
+
+def active_action(token, action):
+    """A stale browser must never stop a different, subsequently started job."""
+    with _queue_lock:
+        task = _active_task
+        if not token or task is None or task.live_status.get("token") != token:
+            return "O trabalho exibido não está mais ativo. Aguarde a atualização."
+        if action not in ("pause", "cancel"):
+            raise ValueError("Ação inválida.")
+        if task.queue_job_id:
+            return queue_action(task.queue_job_id, action)
+        if action == "pause":
+            return "Pausa persistente exige o salvamento de imagens."
+        import ldm_patched.modules.model_management as management
+        task.stop_action = "cancel"
+        task.last_stop = "stop"
+        if task.processing:
+            management.interrupt_current_processing()
+        return "Encerramento solicitado."
+
+
 def queue_action(job_id, action):
     import ldm_patched.modules.model_management as management
     with _queue_lock:
         store = project_store()
         job = store.job(job_id)
-        if action == "pause" and job["status"] == "running":
+        if action in ("pause", "cancel") and job["status"] == "running":
             if _active_task is not None and _active_task.queue_job_id == job_id:
+                # Commit intent before interrupting; a VM crash must not
+                # resume an explicitly cancelled or paused job.
+                if _active_task.stop_action == "cancel" and action == "pause":
+                    return "Encerramento já solicitado."
+                store.change(job_id, requested_action=action)
+                _active_task.stop_action = action
                 _active_task.last_stop = "stop"
                 if _active_task.processing:
                     management.interrupt_current_processing()
-                return "Pausa solicitada. Aguarde a finalização da imagem atual."
-            raise ValueError("Trabalho em outra sessão. Pause na sessão que o está executando.")
+                return ("Encerramento solicitado. Imagens salvas serão mantidas." if action == "cancel"
+                        else "Pausa solicitada. Retome pela fila.")
+            raise ValueError("Trabalho em outra sessão. Controle-o na sessão que o está executando.")
         job = store.action(job_id, action)
         if action in ("pause", "cancel"):
             attached = _attached.pop(job_id, None)
@@ -295,7 +365,8 @@ def checkpoint_slot(child, index, produced):
     store = project_store()
     job = store.job(parent.queue_job_id)
     if index + 1 > job["next_index"]:
-        store.checkpoint(job["id"], index + 1, job["generated"] + int(produced))
+        saved = store.checkpoint(job["id"], index + 1, job["generated"] + int(produced))
+        parent.live_status = {**getattr(parent, "live_status", {}), "processed": saved["next_index"], "generated": saved["generated"]}
 
 
 def prepare_queued_task(job, attached=None):
@@ -327,7 +398,12 @@ def prepare_queued_task(job, attached=None):
             job = store.checkpoint(job["id"], offset, generated)
     task.resume_offset, task.resume_generated = job["next_index"], job["generated"]
     task.results = [str(task.output.folder / e["filename"]) for e in task.output.images]
-    task.checkpoint_batch = lambda offset, count: store.checkpoint(job["id"], offset, count)
+    def checkpoint_batch(offset, count):
+        saved = store.checkpoint(job["id"], offset, count)
+        task.live_status = {**getattr(task, "live_status", {}),
+                            "processed": saved["next_index"], "generated": saved["generated"]}
+        return saved
+    task.checkpoint_batch = checkpoint_batch
     return task
 
 
@@ -1735,8 +1811,9 @@ def worker():
                         if job is not None:
                             attached = _attached.get(job["id"])
                             task = attached or AsyncTask([], defer_output=True)
-                            _active_task = task
                             task.queue_job_id = job["id"]
+                            begin_live_status(task, job)
+                            _active_task = task
             except Exception:
                 traceback.print_exc()
                 next_poll = time.monotonic() + 5
@@ -1744,22 +1821,31 @@ def worker():
             continue
 
         start = time.monotonic()
+        if job is None:
+            with _queue_lock:
+                begin_live_status(task, started=start)
+                _active_task = task
         try:
             with ldm_patched.modules.model_management.interrupt_processing_mutex:
                 ldm_patched.modules.model_management.interrupt_processing = False
             if job is not None:
                 with _queue_lock:
-                    requested_stop = task.last_stop
+                    requested_stop, stop_action = task.last_stop, task.stop_action
                     task = prepare_queued_task(job, _attached.get(job["id"]))
                     if requested_stop:
-                        task.last_stop = requested_stop
+                        task.last_stop, task.stop_action = requested_stop, stop_action
+                    begin_live_status(task, {**job, "next_index": task.resume_offset,
+                                             "generated": task.resume_generated}, started=start)
                     _active_task = task
                 # Always use the batch runner for durable requests, including a
                 # single image, so checkpoints and progress are consistent.
                 batch_generation.run_batches(task, make_batch_task, handler, finalize_batch, cleanup_batch)
-                status = task.batch_summary["status"]
-                store.change(job["id"], status="paused" if status == "stopped" else status,
-                             seconds=job.get("seconds", 0) + time.monotonic() - start)
+                with _queue_lock:
+                    status = task.batch_summary["status"]
+                    if task.last_stop == "stop" or status == "stopped":
+                        status = "cancelled" if task.stop_action == "cancel" else "paused"
+                    store.change(job["id"], status=status, requested_action=None,
+                                 seconds=job.get("seconds", 0) + time.monotonic() - start)
             elif task.image_number > task.batch_size:
                 batch_generation.run_batches(task, make_batch_task, handler, finalize_batch, cleanup_batch)
             else:
@@ -1775,8 +1861,11 @@ def worker():
             traceback.print_exc()
             if job is not None:
                 try:
-                    store.change(job["id"], status="paused" if task.last_stop == "stop" else "failed", error=str(exc)[:500],
-                                 seconds=job.get("seconds", 0) + time.monotonic() - start)
+                    with _queue_lock:
+                        stopped = "cancelled" if task.stop_action == "cancel" else "paused"
+                        store.change(job["id"], status=stopped if task.last_stop == "stop" else "failed",
+                                     requested_action=None, error=str(exc)[:500],
+                                     seconds=job.get("seconds", 0) + time.monotonic() - start)
                 except Exception:
                     traceback.print_exc()
                 if task.batch_summary is None:
@@ -1786,6 +1875,8 @@ def worker():
             task.yields.append(['finish', task.results])
         finally:
             task.processing = False
+            if isinstance(task.yields, batch_generation.EventBuffer):
+                task.yields.observer = None
             with _queue_lock:
                 if job is not None:
                     _attached.pop(job["id"], None)

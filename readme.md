@@ -2,11 +2,11 @@
 <img src="https://github.com/lllyasviel/Fooocus/assets/19834515/483fb86d-c9a2-4c20-997c-46dafc124f25">
 </div>
 
-# IDEAL Fooocus 2.6.0
+# IDEAL Fooocus 2.6.1
 
 [Abrir no Google Colab](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb) · [Guia em português](#colab)
 
-O **IDEAL Studio** adiciona fila persistente, perfis de influenciadores, biblioteca de prompts, galeria e coleções LoRA. O notebook permanente continua o mesmo.
+O **IDEAL Studio** organiza a geração, fila persistente, influenciadores, prompts, galeria e LoRAs em abas superiores, com monitor fixo no rodapé. O notebook permanente continua o mesmo.
 
 Cada clique em **Gerar** reúne o lote em uma pasta própria, por exemplo `outputs/Dia=31-12-2026/hora=12-20-35/`.
 Todas as gerações do mesmo dia ficam na mesma pasta de data. O horário segue o fuso de São Paulo. Um novo pedido no mesmo segundo recebe o sufixo `_02`, `_03` e assim por diante na pasta de horário.
@@ -137,18 +137,18 @@ Na aba **Configurações**, selecione de **1 a 500 imagens** e de **1 a 20 image
 - Os caches de condicionamento e as imagens intermediárias são liberados a cada lote. Lotes de 1–5 são recomendados quando a RAM é limitada; lotes maiores podem ser mais rápidos, mas consomem mais memória. A geração CPU continua experimental.
 - A partir da v2.6.0, os pedidos persistem e são retomados quando uma nova sessão inicia com a mesma biblioteca. A quantidade possível por sessão depende do tempo, memória e armazenamento disponíveis. O processamento em lotes não elimina os limites do Colab.
 
-### IDEAL Studio (v2.6.0)
+### IDEAL Studio
 
-Abaixo dos controles originais, abra **IDEAL Studio**. A configuração atual do Fooocus (modelos, estilos, resolução, desempenho, LoRAs, seed e controles avançados) é registrada por trabalho. Não há exigência de criar outro notebook.
+Na barra superior, escolha **Gerar**, **Fila**, **Influenciadores**, **Prompts**, **Galeria** ou **LoRAs**. A partir da v2.6.1, o menu fica visível ao rolar e o monitor permanece fixo no rodapé. A configuração atual do Fooocus (modelos, estilos, resolução, desempenho, LoRAs, seed e controles avançados) é registrada por trabalho. Não há exigência de criar outro notebook.
 
 | Aba | Como usar |
 | --- | --- |
-| Fila de geração | Cole um prompt por linha ou importe TXT/CSV. Escolha imagens por prompt (até 500, respeitando eventual configuração personalizada), selecione um perfil opcional e adicione à fila. Use Atualizar fila, Pausar, Retomar e Cancelar pendente. |
+| Fila de geração | Cole um prompt por linha ou importe TXT/CSV. Escolha imagens por prompt (até 500, respeitando eventual configuração personalizada), selecione um perfil opcional e adicione à fila. Use Atualizar fila, Pausar, Retomar e Cancelar trabalho. |
 | Influenciadores | Escolha um nome, escreva os traços fixos e o negativo, envie uma referência facial opcional e salve junto às configurações atuais. Na fila, selecione esse perfil e escreva apenas as variações (roupa, pose, cenário). Quando há referência, usa os controles FaceSwap existentes do Fooocus. |
 | Prompts | Salve, edite e aplique os prompts positivos e negativos no campo original do Fooocus. |
 | Galeria | Navegue por páginas de 24 imagens, filtre por personagem ou favoritos, compare duas imagens com os respectivos parâmetros, marque favoritos e exporte imagens selecionadas ou todos os favoritos em ZIP. |
 | Coleções LoRA | Salve os slots/ativação/pesos atuais sob um nome e reaplique a coleção. Os modelos continuam na pasta de cache original. |
-| Monitor | Atualize CPU, RAM, VRAM, disco local, uso da pasta do projeto e estatísticas de trabalhos concluídos. |
+| Monitor (rodapé) | CPU, RAM, GPU e progresso globais atualizados automaticamente. Abra Detalhes para ver disco, estatísticas, consumo do projeto e tempo estimado. |
 
 Exemplo de arquivo CSV UTF-8: cada linha é um trabalho independente. Campos opcionais: `negative_prompt`, `images`, `seed`, `title`. Se a seed não for fornecida, usa a opção de aleatoriedade da fila.
 
@@ -186,6 +186,8 @@ Os IDs são estáveis; o nome amigável aparece na interface e em `profile.json`
 **Recuperação:** Gerar também registra um trabalho persistente quando o salvamento de imagens está habilitado. A fila avança em ordem de criação, usando um worker; após uma queda, a nova sessão recupera os trabalhos marcados como em execução quando o registro da sessão anterior expira (até cerca de dois minutos). Pausas voluntárias e falhas explicitamente registradas exigem Retomar. Para geração base, recupera pelo índice e seed de cada imagem registrada. No Enhance, a recuperação é por último lote concluído: um lote interrompido pode gerar novamente algumas imagens, sem sobrescrever arquivos anteriores. Uma interrupção entre salvar o arquivo e registrar seus metadados também pode deixar um arquivo extra. A recuperação não é uma garantia de reprodução idêntica entre runtimes, modelos modificados ou CPU/GPU. Não use duas VMs simultaneamente na mesma biblioteca.
 
 A referência facial, a identidade fixa e as configurações ajudam a manter a consistência visual; não garantem o mesmo rosto em todas as imagens. As referências e snapshots ocupam espaço no Drive. A fila, os perfis e a galeria estarão acessíveis para quem tiver acesso ao link público: compartilhe-o somente com pessoas de confiança. Não há login novo nesta versão. O ZIP fica no disco temporário até o usuário baixar; os originais permanecem no Drive. O monitor informa o uso da pasta, não a cota total do Google Drive.
+
+**Rodapé fixo (v2.6.1):** indicadores de CPU/RAM/GPU atualizados aproximadamente a cada 5 segundos, contagem da fila a cada 10 segundos e varredura de armazenamento a cada 3 minutos, em tarefas independentes. As leituras param de ser solicitadas quando a página está oculta; amostras desatualizadas são sinalizadas. O tempo restante (ETA) é uma projeção aproximada do progresso da tentativa atual, não uma garantia. O botão Detalhes expande o monitor e os alertas de uso elevado de memória são informativos (não limitam a qualidade). Pausar atual preserva o checkpoint para Retomar; Encerrar atual cancela o trabalho, preservando as imagens já salvas. O controle verifica o trabalho exibido para evitar interromper outro que tenha iniciado. Quando o salvamento estiver desabilitado, não há pausa recuperável. A última aba é memorizada no navegador e no arquivo `config/studio_ui.json`, preservando a preferência entre VMs que utilizam a mesma biblioteca. Quem possui acesso ao link público também pode controlar a fila; não compartilhe o link com desconhecidos.
 
 O limite de 500 é por trabalho; podem existir vários trabalhos pendentes. A fila não contorna a duração, disponibilidade de GPU ou limites de RAM do Colab, e não inicia uma VM nova por conta própria.
 

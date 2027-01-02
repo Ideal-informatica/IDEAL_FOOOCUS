@@ -1,3 +1,12 @@
+# 2.6.1 · IDEAL Studio — Interface profissional
+
+* Abas fixas no topo: Gerar, Fila, Influenciadores, Prompts, Galeria e LoRAs. A interface de geração e os controles avançados originais permanecem disponíveis.
+* Rodapé fixo e responsivo, com detalhes expansíveis, CPU/RAM/GPU/VRAM, consumo de armazenamento, fila, versão, cronômetro, progresso e estimativa aproximada de conclusão.
+* Amostragem de recursos separada das leituras de fila e armazenamento, sem ocupar a fila de inferência. Alertas informativos de memória e de dados desatualizados.
+* Pausar e Encerrar o trabalho ativo de qualquer aba, verificando o identificador da tentativa; interromper preserva os arquivos salvos. A intenção de pausa/cancelamento também persiste se a VM cair.
+* Memoriza a aba por navegador e biblioteca do Drive. Preserva notebook, configuração, cache, modelos e recursos do Studio 2.6.0.
+* Testes locais e smoke test opcional com Gradio 3.41.2 sem inferência. A interação visual e a geração real no Colab ainda precisam de confirmação.
+
 # 2.6.0 · IDEAL Studio
 
 * Reúne geração em massa, fila persistente e retomada após quedas, inclusive para o botão Gerar normal. Mantém até 500 imagens por trabalho e lotes de 1 a 20.

@@ -3,10 +3,10 @@ import secrets
 from pathlib import Path
 
 from modules.batch_generation import MAX_IMAGES, image_count
-from modules.studio_store import parse_prompt_rows, resource_snapshot
+from modules.studio_store import parse_prompt_rows
 
 
-def build_studio(gr, root, worker, controls, fields, editor, lora_controls, config, flags, max_seed):
+def build_studio(gr, root, worker, controls, fields, editor, lora_controls, config, flags, max_seed, tab_callback=None):
     store = worker.project_store()
 
     # Gradio 3.41.2's Dropdown supports string choices, not (label, value).
@@ -211,127 +211,125 @@ def build_studio(gr, root, worker, controls, fields, editor, lora_controls, conf
         store.remove_record("lora", selected_id(selected, store.loras()))
         return update_choices(store.loras()), "Coleção removida. Modelos preservados."
 
-    with gr.Accordion("IDEAL Studio", open=True):
-        with gr.Tabs():
-            with gr.Tab("Fila de geração"):
-                with gr.Row():
-                    queue_refresh = gr.Button("Atualizar fila")
-                    job_select = gr.Dropdown(label="Trabalho", choices=[], interactive=True)
-                    queue_pause = gr.Button("Pausar")
-                    queue_resume = gr.Button("Retomar")
-                    queue_cancel = gr.Button("Cancelar pendente")
-                queue_status = gr.Markdown()
-                queue_table = gr.Dataframe(headers=["Trabalho", "Personagem", "Estado", "Processadas",
-                                                    "Geradas", "Tentativas", "Erro"], interactive=False)
-                gr.Markdown("Trabalhos pendentes e interrompidos pela VM são retomados na próxima sessão. Pausas manuais aguardam Retomar.")
-                with gr.Row():
-                    queue_profile = gr.Dropdown(label="Personagem (opcional)", choices=choices(store.profiles()), interactive=True)
-                    queue_count = gr.Slider(1, MAX_IMAGES, value=10, step=1, label="Imagens por prompt")
-                    queue_random = gr.Checkbox(value=True, label="Seed aleatória quando não informada")
-                queue_text = gr.Textbox(label="Prompts ou variações", lines=7,
-                                      placeholder="Um prompt por linha ou CSV: prompt,negative_prompt,images,seed,title")
-                queue_file = gr.File(label="Importar TXT/CSV", file_types=[".txt", ".csv"], type="file")
-                queue_add = gr.Button("Adicionar à fila", variant="primary")
-                queue_message = gr.Markdown()
-                queue_file.change(load_text, queue_file, queue_text, queue=False)
-                queue_refresh.click(queue_view, job_select, [queue_table, job_select], queue=False)
-                for button, action in ((queue_pause,"pause"), (queue_resume,"resume"), (queue_cancel,"cancel")):
-                    button.click(lambda selected, a=action: queue_action(selected, a), job_select,
-                                 [queue_status, queue_table, job_select], queue=False)
-                queue_add.click(queued_variations, [queue_text, queue_count, queue_profile, queue_random] + controls,
-                                [queue_message, queue_table, job_select], queue=False)
-                root.load(lambda: queue_view(), outputs=[queue_table, job_select], queue=False)
-            with gr.Tab("Influenciadores"):
-                profile_select = gr.Dropdown(label="Perfil salvo", choices=choices(store.profiles()), interactive=True)
-                profile_new = gr.Button("Novo perfil")
-                profile_name = gr.Textbox(label="Nome da personagem")
-                profile_identity = gr.Textbox(label="Identidade fixa", lines=4, placeholder="Características permanentes da personagem")
-                profile_negative = gr.Textbox(label="Prompt negativo fixo", lines=3)
-                with gr.Row():
-                    profile_reference = gr.Image(label="Referência facial (opcional)", type="numpy", height=240)
-                    with gr.Column():
-                        profile_stop = gr.Slider(0, 1, value=.9, step=.01, label="Stop At")
-                        profile_weight = gr.Slider(0, 2, value=.75, step=.01, label="Força FaceSwap")
-                        profile_settings = gr.JSON(label="Opções salvas")
-                gr.Markdown("Salve a identidade, referência e os modelos, LoRAs e opções atuais do Fooocus. Use o perfil na fila com diferentes roupas, poses e cenários.")
-                profile_save_btn = gr.Button("Salvar perfil e configurações atuais", variant="primary")
-                profile_message = gr.Markdown()
-                profile_select.change(profile_load, profile_select,
-                                     [profile_name, profile_identity, profile_negative, profile_reference,
-                                      profile_stop, profile_weight, profile_settings], queue=False)
-                profile_new.click(lambda: (gr.update(value=None),"","","",None,.9,.75,{}),
-                                  outputs=[profile_select, profile_name, profile_identity, profile_negative,
-                                           profile_reference, profile_stop, profile_weight, profile_settings], queue=False)
-            with gr.Tab("Prompts"):
-                prompt_select = gr.Dropdown(label="Biblioteca de prompts", choices=choices(store.prompts()), interactive=True)
-                prompt_name = gr.Textbox(label="Nome")
-                prompt_pos = gr.Textbox(label="Prompt positivo", lines=5)
-                prompt_neg = gr.Textbox(label="Prompt negativo", lines=3)
-                with gr.Row():
-                    prompt_new = gr.Button("Novo")
-                    prompt_save_btn = gr.Button("Salvar")
-                    prompt_load_btn = gr.Button("Aplicar no Fooocus", variant="primary")
-                    prompt_delete = gr.Button("Remover selecionado")
-                prompt_message = gr.Markdown()
-                prompt_select.change(prompt_load, prompt_select, [prompt_name,prompt_pos,prompt_neg], queue=False)
-                prompt_new.click(lambda:(gr.update(value=None),"","",""),outputs=[prompt_select,prompt_name,prompt_pos,prompt_neg],queue=False)
-                prompt_save_btn.click(prompt_save,[prompt_select,prompt_name,prompt_pos,prompt_neg],[prompt_select,prompt_message],queue=False)
-                prompt_load_btn.click(prompt_apply,prompt_select,[editor["prompt"],editor["negative"]],queue=False)
-                prompt_delete.click(remove_prompt,prompt_select,[prompt_select,prompt_name,prompt_pos,prompt_neg,prompt_message],queue=False)
-            with gr.Tab("Galeria"):
-                with gr.Row():
-                    gallery_profile = gr.Dropdown(label="Personagem (todas se vazio)", choices=choices(store.profiles()), interactive=True)
-                    gallery_favorites = gr.Checkbox(label="Somente favoritos")
-                    gallery_page = gr.Number(label="Página", value=1, precision=0)
-                    gallery_refresh = gr.Button("Atualizar galeria")
-                gallery_info = gr.Markdown()
-                gallery = gr.Gallery(label="Imagens no Drive", columns=4, height=500, object_fit="contain")
-                gallery_sel = gr.Dropdown(label="Selecionar imagens desta página", choices=[], multiselect=True, interactive=True)
-                with gr.Row():
-                    favorite_add = gr.Button("Marcar favoritos")
-                    favorite_del = gr.Button("Remover favoritos")
-                    zip_button = gr.Button("Exportar ZIP")
-                    zip_favorites = gr.Button("Exportar todos os favoritos")
-                zip_output = gr.File(label="Arquivo ZIP")
-                with gr.Row():
-                    compare_a = gr.Dropdown(label="Imagem A", choices=[], interactive=True)
-                    compare_b = gr.Dropdown(label="Imagem B", choices=[], interactive=True)
-                    compare_btn = gr.Button("Comparar")
-                with gr.Row():
-                    with gr.Column():
-                        image_a = gr.Image(label="Imagem A", type="filepath", height=300)
-                        meta_a = gr.JSON(label="Parâmetros A")
-                    with gr.Column():
-                        image_b = gr.Image(label="Imagem B", type="filepath", height=300)
-                        meta_b = gr.JSON(label="Parâmetros B")
-                gallery_inputs = [gallery_page, gallery_profile, gallery_favorites]
-                gallery_outputs = [gallery, gallery_sel, compare_a, compare_b, gallery_page, gallery_info]
-                gallery_refresh.click(gallery_view, gallery_inputs, gallery_outputs, queue=False)
-                gallery_profile.change(gallery_view, gallery_inputs, gallery_outputs, queue=False)
-                gallery_favorites.change(gallery_view, gallery_inputs, gallery_outputs, queue=False)
-                favorite_add.click(lambda selected,*v:mark_favorite(selected,True,*v), [gallery_sel]+gallery_inputs,gallery_outputs,queue=False)
-                favorite_del.click(lambda selected,*v:mark_favorite(selected,False,*v), [gallery_sel]+gallery_inputs,gallery_outputs,queue=False)
-                zip_button.click(zip_selected,gallery_sel,zip_output,queue=False)
-                zip_favorites.click(lambda:store.export_zip(sorted(store.favorites()),config.temp_path),outputs=zip_output,queue=False)
-                compare_btn.click(compare,[compare_a,compare_b],[image_a,image_b,meta_a,meta_b],queue=False)
-            with gr.Tab("Coleções LoRA"):
-                lora_select = gr.Dropdown(label="Coleção", choices=choices(store.loras()), interactive=True)
-                lora_name = gr.Textbox(label="Nome da coleção")
-                with gr.Row():
-                    lora_save_btn = gr.Button("Salvar LoRAs atuais")
-                    lora_apply_btn = gr.Button("Aplicar no Fooocus", variant="primary")
-                    lora_delete_btn = gr.Button("Remover coleção")
-                lora_message = gr.Markdown()
-                installed = gr.Textbox(label="LoRAs disponíveis", value="\n".join(config.lora_filenames), interactive=False, lines=8)
-                lora_save_btn.click(save_loras,[lora_name]+lora_controls,[lora_select,lora_message],queue=False)
-                lora_apply_btn.click(apply_loras,lora_select,lora_controls,queue=False)
-                lora_delete_btn.click(delete_loras,lora_select,[lora_select,lora_message],queue=False)
-            with gr.Tab("Monitor"):
-                resource_refresh = gr.Button("Atualizar recursos e desempenho")
-                resource_info = gr.JSON(label="CPU, RAM, GPU, disco e desempenho da fila")
-                resource_refresh.click(lambda: resource_snapshot(store, config.temp_path, include_storage=True), outputs=resource_info, queue=False)
-                root.load(lambda: resource_snapshot(store, config.temp_path), outputs=resource_info, queue=False)
-        profile_save_btn.click(profile_save,
-                               [profile_select, profile_name, profile_identity, profile_negative, profile_reference,
-                                profile_stop, profile_weight] + controls,
-                               [profile_message, profile_select, queue_profile, gallery_profile], queue=False)
+    with gr.Tab("Fila", id="queue", elem_id="ideal-tab-queue") as tab_queue:
+        with gr.Row():
+            queue_refresh = gr.Button("Atualizar fila")
+            job_select = gr.Dropdown(label="Trabalho", choices=[], interactive=True)
+            queue_pause = gr.Button("Pausar")
+            queue_resume = gr.Button("Retomar")
+            queue_cancel = gr.Button("Cancelar trabalho")
+        queue_status = gr.Markdown()
+        queue_table = gr.Dataframe(headers=["Trabalho", "Personagem", "Estado", "Processadas",
+                                            "Geradas", "Tentativas", "Erro"], interactive=False)
+        gr.Markdown("Trabalhos pendentes e interrompidos pela VM são retomados na próxima sessão. Pausas manuais aguardam Retomar.")
+        with gr.Row():
+            queue_profile = gr.Dropdown(label="Personagem (opcional)", choices=choices(store.profiles()), interactive=True)
+            queue_count = gr.Slider(1, MAX_IMAGES, value=10, step=1, label="Imagens por prompt")
+            queue_random = gr.Checkbox(value=True, label="Seed aleatória quando não informada")
+        queue_text = gr.Textbox(label="Prompts ou variações", lines=7,
+                              placeholder="Um prompt por linha ou CSV: prompt,negative_prompt,images,seed,title")
+        queue_file = gr.File(label="Importar TXT/CSV", file_types=[".txt", ".csv"], type="file")
+        queue_add = gr.Button("Adicionar à fila", variant="primary")
+        queue_message = gr.Markdown()
+        queue_file.change(load_text, queue_file, queue_text, queue=False)
+        queue_refresh.click(queue_view, job_select, [queue_table, job_select], queue=False)
+        for button, action in ((queue_pause,"pause"), (queue_resume,"resume"), (queue_cancel,"cancel")):
+            button.click(lambda selected, a=action: queue_action(selected, a), job_select,
+                         [queue_status, queue_table, job_select], queue=False)
+        queue_add.click(queued_variations, [queue_text, queue_count, queue_profile, queue_random] + controls,
+                        [queue_message, queue_table, job_select], queue=False)
+        root.load(lambda: queue_view(), outputs=[queue_table, job_select], queue=False)
+    with gr.Tab("Influenciadores", id="profiles", elem_id="ideal-tab-profiles") as tab_profiles:
+        profile_select = gr.Dropdown(label="Perfil salvo", choices=choices(store.profiles()), interactive=True)
+        profile_new = gr.Button("Novo perfil")
+        profile_name = gr.Textbox(label="Nome da personagem")
+        profile_identity = gr.Textbox(label="Identidade fixa", lines=4, placeholder="Características permanentes da personagem")
+        profile_negative = gr.Textbox(label="Prompt negativo fixo", lines=3)
+        with gr.Row():
+            profile_reference = gr.Image(label="Referência facial (opcional)", type="numpy", height=240)
+            with gr.Column():
+                profile_stop = gr.Slider(0, 1, value=.9, step=.01, label="Stop At")
+                profile_weight = gr.Slider(0, 2, value=.75, step=.01, label="Força FaceSwap")
+                profile_settings = gr.JSON(label="Opções salvas")
+        gr.Markdown("Salve a identidade, referência e os modelos, LoRAs e opções atuais do Fooocus. Use o perfil na fila com diferentes roupas, poses e cenários.")
+        profile_save_btn = gr.Button("Salvar perfil e configurações atuais", variant="primary")
+        profile_message = gr.Markdown()
+        profile_select.change(profile_load, profile_select,
+                             [profile_name, profile_identity, profile_negative, profile_reference,
+                              profile_stop, profile_weight, profile_settings], queue=False)
+        profile_new.click(lambda: (gr.update(value=None),"","","",None,.9,.75,{}),
+                          outputs=[profile_select, profile_name, profile_identity, profile_negative,
+                                   profile_reference, profile_stop, profile_weight, profile_settings], queue=False)
+    with gr.Tab("Prompts", id="prompts", elem_id="ideal-tab-prompts") as tab_prompts:
+        prompt_select = gr.Dropdown(label="Biblioteca de prompts", choices=choices(store.prompts()), interactive=True)
+        prompt_name = gr.Textbox(label="Nome")
+        prompt_pos = gr.Textbox(label="Prompt positivo", lines=5)
+        prompt_neg = gr.Textbox(label="Prompt negativo", lines=3)
+        with gr.Row():
+            prompt_new = gr.Button("Novo")
+            prompt_save_btn = gr.Button("Salvar")
+            prompt_load_btn = gr.Button("Aplicar no Fooocus", variant="primary")
+            prompt_delete = gr.Button("Remover selecionado")
+        prompt_message = gr.Markdown()
+        prompt_select.change(prompt_load, prompt_select, [prompt_name,prompt_pos,prompt_neg], queue=False)
+        prompt_new.click(lambda:(gr.update(value=None),"","",""),outputs=[prompt_select,prompt_name,prompt_pos,prompt_neg],queue=False)
+        prompt_save_btn.click(prompt_save,[prompt_select,prompt_name,prompt_pos,prompt_neg],[prompt_select,prompt_message],queue=False)
+        prompt_load_btn.click(prompt_apply,prompt_select,[editor["prompt"],editor["negative"]],queue=False)
+        prompt_delete.click(remove_prompt,prompt_select,[prompt_select,prompt_name,prompt_pos,prompt_neg,prompt_message],queue=False)
+    with gr.Tab("Galeria", id="gallery", elem_id="ideal-tab-gallery") as tab_gallery:
+        with gr.Row():
+            gallery_profile = gr.Dropdown(label="Personagem (todas se vazio)", choices=choices(store.profiles()), interactive=True)
+            gallery_favorites = gr.Checkbox(label="Somente favoritos")
+            gallery_page = gr.Number(label="Página", value=1, precision=0)
+            gallery_refresh = gr.Button("Atualizar galeria")
+        gallery_info = gr.Markdown()
+        gallery = gr.Gallery(label="Imagens no Drive", columns=4, height=500, object_fit="contain")
+        gallery_sel = gr.Dropdown(label="Selecionar imagens desta página", choices=[], multiselect=True, interactive=True)
+        with gr.Row():
+            favorite_add = gr.Button("Marcar favoritos")
+            favorite_del = gr.Button("Remover favoritos")
+            zip_button = gr.Button("Exportar ZIP")
+            zip_favorites = gr.Button("Exportar todos os favoritos")
+        zip_output = gr.File(label="Arquivo ZIP")
+        with gr.Row():
+            compare_a = gr.Dropdown(label="Imagem A", choices=[], interactive=True)
+            compare_b = gr.Dropdown(label="Imagem B", choices=[], interactive=True)
+            compare_btn = gr.Button("Comparar")
+        with gr.Row():
+            with gr.Column():
+                image_a = gr.Image(label="Imagem A", type="filepath", height=300)
+                meta_a = gr.JSON(label="Parâmetros A")
+            with gr.Column():
+                image_b = gr.Image(label="Imagem B", type="filepath", height=300)
+                meta_b = gr.JSON(label="Parâmetros B")
+        gallery_inputs = [gallery_page, gallery_profile, gallery_favorites]
+        gallery_outputs = [gallery, gallery_sel, compare_a, compare_b, gallery_page, gallery_info]
+        gallery_refresh.click(gallery_view, gallery_inputs, gallery_outputs, queue=False)
+        gallery_profile.change(gallery_view, gallery_inputs, gallery_outputs, queue=False)
+        gallery_favorites.change(gallery_view, gallery_inputs, gallery_outputs, queue=False)
+        favorite_add.click(lambda selected,*v:mark_favorite(selected,True,*v), [gallery_sel]+gallery_inputs,gallery_outputs,queue=False)
+        favorite_del.click(lambda selected,*v:mark_favorite(selected,False,*v), [gallery_sel]+gallery_inputs,gallery_outputs,queue=False)
+        zip_button.click(zip_selected,gallery_sel,zip_output,queue=False)
+        zip_favorites.click(lambda:store.export_zip(sorted(store.favorites()),config.temp_path),outputs=zip_output,queue=False)
+        compare_btn.click(compare,[compare_a,compare_b],[image_a,image_b,meta_a,meta_b],queue=False)
+    with gr.Tab("LoRAs", id="loras", elem_id="ideal-tab-loras") as tab_loras:
+        lora_select = gr.Dropdown(label="Coleção", choices=choices(store.loras()), interactive=True)
+        lora_name = gr.Textbox(label="Nome da coleção")
+        with gr.Row():
+            lora_save_btn = gr.Button("Salvar LoRAs atuais")
+            lora_apply_btn = gr.Button("Aplicar no Fooocus", variant="primary")
+            lora_delete_btn = gr.Button("Remover coleção")
+        lora_message = gr.Markdown()
+        installed = gr.Textbox(label="LoRAs disponíveis", value="\n".join(config.lora_filenames), interactive=False, lines=8)
+        lora_save_btn.click(save_loras,[lora_name]+lora_controls,[lora_select,lora_message],queue=False)
+        lora_apply_btn.click(apply_loras,lora_select,lora_controls,queue=False)
+        lora_delete_btn.click(delete_loras,lora_select,[lora_select,lora_message],queue=False)
+    profile_save_btn.click(profile_save,
+                           [profile_select, profile_name, profile_identity, profile_negative, profile_reference,
+                            profile_stop, profile_weight] + controls,
+                           [profile_message, profile_select, queue_profile, gallery_profile], queue=False)
+
+    if tab_callback is not None:
+        for tab, tab_id in ((tab_queue, "queue"), (tab_profiles, "profiles"), (tab_prompts, "prompts"),
+                            (tab_gallery, "gallery"), (tab_loras, "loras")):
+            tab_callback(tab, tab_id)

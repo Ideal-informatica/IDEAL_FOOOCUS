@@ -1,0 +1,71 @@
+/* IDEAL Studio: native Gradio 3.41 tabs; no global overrides of generator controls. */
+.ideal-brand {
+    display: flex; align-items: center; gap: .65rem; padding: .35rem .1rem;
+    color: var(--body-text-color); font-size: 1.18rem; font-weight: 700; letter-spacing: .04em;
+}
+.ideal-brand small { font-size: .78rem; font-weight: 500; color: var(--body-text-color-subdued); letter-spacing: 0; }
+#ideal-tabs { overflow: visible !important; }
+#ideal-tabs > .tab-nav {
+    position: sticky; top: 0; z-index: 25; flex-wrap: nowrap;
+    overflow-x: auto; overflow-y: hidden; background: var(--background-fill-primary);
+    border-bottom: 1px solid var(--border-color-primary); padding: .2rem 0;
+}
+#ideal-tabs > .tab-nav > button { white-space: nowrap; flex-shrink: 0; }
+#ideal-tabs > .tab-nav > button.selected { font-weight: 700; }
+#ideal-tabs > .tab-nav > button[data-ideal-queue]:not([data-ideal-queue="0"]):not([data-ideal-queue=""])::after {
+    content: attr(data-ideal-queue); margin-left: .45rem; font-size: .73rem;
+    color: #dbeafe; background: #1d4ed8; border-radius: .6rem; padding: .06rem .38rem;
+}
+#ideal-statusbar {
+    position: fixed !important; bottom: 0; left: 0; right: 0; z-index: 50;
+    width: 100% !important; box-sizing: border-box; max-height: min(75vh, 530px);
+    overflow: auto !important; margin: 0 !important;
+    padding: .5rem clamp(.55rem, 2vw, 1.5rem) calc(.5rem + env(safe-area-inset-bottom, 0px)) !important;
+    color: #e2e8f0; background: #171e2b !important; border: 0 !important;
+    border-top: 1px solid #374151 !important;
+    box-shadow: 0 -6px 22px #0003; gap: .3rem !important;
+}
+#ideal-statusbar .ideal-stats {
+    display: flex; flex-wrap: wrap; gap: .28rem 1rem; align-items: center; font-size: .78rem;
+    line-height: 1.45; font-variant-numeric: tabular-nums;
+}
+#ideal-statusbar .ideal-stat { white-space: nowrap; color: #cbd5e1; }
+#ideal-statusbar .ideal-stat b { color: #f8fafc; font-weight: 650; }
+#ideal-statusbar .ideal-stat.warn b { color: #fbbf24; }
+#ideal-statusbar .ideal-stat.danger b { color: #fca5a5; }
+#ideal-statusbar .ideal-state { color: #93c5fd; font-weight: 650; }
+#ideal-statusbar .ideal-details {
+    display: none; padding: .55rem 0; border-top: 1px solid #374151; margin-top: .4rem;
+}
+#ideal-statusbar.ideal-expanded .ideal-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .55rem 1rem; }
+#ideal-statusbar .ideal-meter-row { min-width: 0; }
+#ideal-statusbar .ideal-meter-label { font-size: .74rem; display:flex; justify-content:space-between; gap:.5rem; }
+#ideal-statusbar .ideal-meter { margin-top: .22rem; height: 5px; background: #394252; border-radius: 3px; overflow: hidden; }
+#ideal-statusbar .ideal-meter-fill { height: 100%; background: #60a5fa; border-radius: 3px; }
+#ideal-statusbar .ideal-meter-fill.warn { background: #fbbf24; }
+#ideal-statusbar .ideal-meter-fill.danger { background: #f87171; }
+#ideal-statusbar .ideal-progress { display: flex; align-items: center; gap: .55rem; font-size: .76rem; margin-top: .32rem; }
+#ideal-statusbar .ideal-progress .ideal-meter { flex: 1; margin: 0; min-width: 40px; }
+#ideal-statusbar .ideal-progress .ideal-phase { white-space: nowrap; max-width: 50%; text-overflow: ellipsis; overflow: hidden; }
+#ideal-statusbar .ideal-telemetry-message { color: #fbbf24; font-size: .72rem; margin-top: .25rem; }
+#ideal-statusbar #ideal-status-actions { gap: .35rem; align-items: center; flex-wrap: wrap; }
+#ideal-statusbar #ideal-status-actions button { width:auto; min-width: 0 !important; padding: .3rem .65rem; font-size: .75rem; flex: 0 0 auto; background: #2b3547; color: #f8fafc; border: 1px solid #49566a; }
+#ideal-statusbar #ideal-status-actions button:disabled { opacity: .45; }
+#ideal-statusbar #ideal-status-actions #ideal-end { background: #502b2b; }
+#ideal-statusbar #ideal-action-result { color: #bfdbfe; font-size: .75rem; min-width: 0; overflow-wrap:anywhere; }
+#ideal-statusbar #ideal-action-result p { margin: 0; }
+#ideal-statusbar #ideal-monitor-html { padding: 0 !important; border: 0 !important; background: transparent !important; }
+#ideal-statusbar #ideal-monitor-html .prose { max-width: none; }
+#ideal-footer-spacer { height: 120px; flex: 0 0 auto; padding: 0 !important; border: 0 !important; }
+#ideal-statusbar #ideal-refresh { flex: 0 0 auto; }
+@media(max-width: 620px) {
+    #ideal-statusbar { padding: .4rem .55rem calc(.4rem + env(safe-area-inset-bottom, 0px)) !important; }
+    #ideal-statusbar .ideal-stats { font-size: .71rem; gap: .17rem .65rem; }
+    #ideal-statusbar .ideal-progress .ideal-phase { max-width: 38%; }
+    #ideal-statusbar #ideal-status-actions button { font-size: .71rem; padding: .25rem .45rem; }
+    #ideal-tabs > .tab-nav > button { padding-inline: .65rem; }
+}
+@media(max-width: 620px) {
+    #ideal-statusbar .ideal-progress { flex-wrap: wrap; gap: .25rem .45rem; }
+    #ideal-statusbar .ideal-progress .ideal-meter { min-width: 60px; }
+}
