@@ -2,9 +2,11 @@
 <img src="https://github.com/lllyasviel/Fooocus/assets/19834515/483fb86d-c9a2-4c20-997c-46dafc124f25">
 </div>
 
-# IDEAL Fooocus 2.5.14
+# IDEAL Fooocus 2.6.0
 
 [Abrir no Google Colab](https://colab.research.google.com/github/Ideal-informatica/IDEAL_FOOOCUS/blob/main/fooocus_colab.ipynb) · [Guia em português](#colab)
+
+O **IDEAL Studio** adiciona fila persistente, perfis de influenciadores, biblioteca de prompts, galeria e coleções LoRA. O notebook permanente continua o mesmo.
 
 Cada clique em **Gerar** reúne o lote em uma pasta própria, por exemplo `outputs/Dia=31-12-2026/hora=12-20-35/`.
 Todas as gerações do mesmo dia ficam na mesma pasta de data. O horário segue o fuso de São Paulo. Um novo pedido no mesmo segundo recebe o sufixo `_02`, `_03` e assim por diante na pasta de horário.
@@ -124,7 +126,7 @@ See also the common problems and troubleshoots [here](troubleshoot.md).
 
 **Notebook permanente:** a partir da v2.5.7, salve uma cópia deste notebook uma única vez. A célula busca `colab_launcher.py` diretamente da branch `main` a cada execução, atualiza o código e lê `requirements_colab.txt`. As próximas melhorias devem ser publicadas no repositório, sem novas células ou notebooks. Reinicie a execução para receber atualizações. Cópias locais com alterações ou commits próprios são preservadas e uma nova cópia é usada, mantendo a biblioteca do Drive.
 
-### Geração em massa (v2.5.14)
+### Geração em massa
 
 Na aba **Configurações**, selecione de **1 a 500 imagens** e de **1 a 20 imagens por lote** (padrão: 5). O processamento é sequencial: as imagens de um lote são geradas e salvas antes da preparação do seguinte. A quantidade padrão continua 2. Configurações antigas cujo limite padrão era 32 são migradas para 500; outros limites personalizados válidos e variáveis de ambiente explícitas são respeitados. Os valores podem ser configurados em `default_max_image_number` e `default_batch_size`.
 
@@ -133,7 +135,59 @@ Na aba **Configurações**, selecione de **1 a 500 imagens** e de **1 a 20 image
 - A barra de progresso indica o lote e o intervalo de imagens. Durante uma geração grande, a galeria intermediária mostra até 32 resultados recentes; a galeria final reúne todos os resultados. A grade opcional é produzida por lote.
 - O botão Parar interrompe os lotes seguintes. Imagens já salvas permanecem no Drive; o botão Pular conserva a sequência original de seeds. Quando a gravação está habilitada, `metadata.json` registra o estado e os contadores de lotes, imagens base processadas e geradas. Imagens derivadas do Enhance podem ampliar o número de arquivos.
 - Os caches de condicionamento e as imagens intermediárias são liberados a cada lote. Lotes de 1–5 são recomendados quando a RAM é limitada; lotes maiores podem ser mais rápidos, mas consomem mais memória. A geração CPU continua experimental.
-- Esta versão não retoma automaticamente um trabalho após uma queda da VM. A quantidade possível por sessão depende do tempo, memória e armazenamento disponíveis. O processamento em lotes não elimina os limites do Colab.
+- A partir da v2.6.0, os pedidos persistem e são retomados quando uma nova sessão inicia com a mesma biblioteca. A quantidade possível por sessão depende do tempo, memória e armazenamento disponíveis. O processamento em lotes não elimina os limites do Colab.
+
+### IDEAL Studio (v2.6.0)
+
+Abaixo dos controles originais, abra **IDEAL Studio**. A configuração atual do Fooocus (modelos, estilos, resolução, desempenho, LoRAs, seed e controles avançados) é registrada por trabalho. Não há exigência de criar outro notebook.
+
+| Aba | Como usar |
+| --- | --- |
+| Fila de geração | Cole um prompt por linha ou importe TXT/CSV. Escolha imagens por prompt (até 500, respeitando eventual configuração personalizada), selecione um perfil opcional e adicione à fila. Use Atualizar fila, Pausar, Retomar e Cancelar pendente. |
+| Influenciadores | Escolha um nome, escreva os traços fixos e o negativo, envie uma referência facial opcional e salve junto às configurações atuais. Na fila, selecione esse perfil e escreva apenas as variações (roupa, pose, cenário). Quando há referência, usa os controles FaceSwap existentes do Fooocus. |
+| Prompts | Salve, edite e aplique os prompts positivos e negativos no campo original do Fooocus. |
+| Galeria | Navegue por páginas de 24 imagens, filtre por personagem ou favoritos, compare duas imagens com os respectivos parâmetros, marque favoritos e exporte imagens selecionadas ou todos os favoritos em ZIP. |
+| Coleções LoRA | Salve os slots/ativação/pesos atuais sob um nome e reaplique a coleção. Os modelos continuam na pasta de cache original. |
+| Monitor | Atualize CPU, RAM, VRAM, disco local, uso da pasta do projeto e estatísticas de trabalhos concluídos. |
+
+Exemplo de arquivo CSV UTF-8: cada linha é um trabalho independente. Campos opcionais: `negative_prompt`, `images`, `seed`, `title`. Se a seed não for fornecida, usa a opção de aleatoriedade da fila.
+
+```csv
+prompt,negative_prompt,images,seed,title
+"portrait at a cafe, natural light",blur,20,123,Cafeteria
+"outdoor fashion editorial, sunset",,30,,Moda
+```
+
+Estrutura da biblioteca (as pastas anteriores permanecem intactas):
+
+```text
+IDEAL_FOOOCUS/
+├── outputs/Dia=DD-MM-AAAA/hora=HH-MM-SS/
+├── prompts/
+│   ├── Dia=DD-MM-AAAA/hora=HH-MM-SS/
+│   └── library/
+├── models/
+├── queue/
+│   ├── assets/
+│   └── <id-do-trabalho>/job.json, inputs.json
+├── influencers/<id-do-perfil>/
+│   ├── profile.json
+│   ├── settings/
+│   ├── outputs/Dia=DD-MM-AAAA/hora=HH-MM-SS/
+│   └── prompts/Dia=DD-MM-AAAA/hora=HH-MM-SS/
+├── loras/groups/
+├── gallery/favorites.json
+├── config/
+└── logs/
+```
+
+Os IDs são estáveis; o nome amigável aparece na interface e em `profile.json`. Isso evita sobrescrever pastas quando uma personagem é renomeada ou quando há nomes iguais.
+
+**Recuperação:** Gerar também registra um trabalho persistente quando o salvamento de imagens está habilitado. A fila avança em ordem de criação, usando um worker; após uma queda, a nova sessão recupera os trabalhos marcados como em execução quando o registro da sessão anterior expira (até cerca de dois minutos). Pausas voluntárias e falhas explicitamente registradas exigem Retomar. Para geração base, recupera pelo índice e seed de cada imagem registrada. No Enhance, a recuperação é por último lote concluído: um lote interrompido pode gerar novamente algumas imagens, sem sobrescrever arquivos anteriores. Uma interrupção entre salvar o arquivo e registrar seus metadados também pode deixar um arquivo extra. A recuperação não é uma garantia de reprodução idêntica entre runtimes, modelos modificados ou CPU/GPU. Não use duas VMs simultaneamente na mesma biblioteca.
+
+A referência facial, a identidade fixa e as configurações ajudam a manter a consistência visual; não garantem o mesmo rosto em todas as imagens. As referências e snapshots ocupam espaço no Drive. A fila, os perfis e a galeria estarão acessíveis para quem tiver acesso ao link público: compartilhe-o somente com pessoas de confiança. Não há login novo nesta versão. O ZIP fica no disco temporário até o usuário baixar; os originais permanecem no Drive. O monitor informa o uso da pasta, não a cota total do Google Drive.
+
+O limite de 500 é por trabalho; podem existir vários trabalhos pendentes. A fila não contorna a duração, disponibilidade de GPU ou limites de RAM do Colab, e não inicia uma VM nova por conta própria.
 
 ### Modo CPU experimental
 

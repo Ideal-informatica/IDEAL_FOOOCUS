@@ -1,9 +1,13 @@
 import os
 import threading
+import atexit
+import time
+from pathlib import Path
 
 from extras.inpaint_mask import generate_mask_from_image, SAMOptions
 from modules.generation_output import GenerationOutput
 from modules import batch_generation
+from modules.studio_store import ProjectStore
 from modules.patch import PatchSettings, patch_settings, patch_all
 import modules.config
 
@@ -11,7 +15,7 @@ patch_all()
 
 
 class AsyncTask:
-    def __init__(self, args, *, parent=None):
+    def __init__(self, args, *, parent=None, defer_output=False):
         from modules.flags import Performance, MetadataScheme, ip_list, disabled
         from modules.util import get_enabled_loras
         from modules.config import default_max_lora_number
@@ -22,6 +26,10 @@ class AsyncTask:
         self.batch_offset = 0
         self.batched_results = False
         self.batch_summary = None
+        self.queue_job_id = None
+        self.resume_offset = 0
+        self.resume_generated = 0
+        self.checkpoint_batch = None
         self.attempted_base_images = 0
         self.completed_base_images = 0
         self.terminal_operation = False
@@ -176,7 +184,7 @@ class AsyncTask:
         # One request may save many images, including upscale and enhancement passes.
         if parent is not None:
             self.output = parent.output
-        elif not args_manager.args.disable_image_log:
+        elif not defer_output and not args_manager.args.disable_image_log:
             self.output = GenerationOutput(modules.config.path_outputs, self.prompt, self.negative_prompt)
 
     @property
@@ -203,6 +211,124 @@ class AsyncTask:
 
 
 async_tasks = []
+_store = None
+_queue_lock = threading.RLock()
+_attached = {}
+_active_task = None
+
+
+def project_store():
+    global _store
+    with _queue_lock:
+        if _store is None:
+            outputs = Path(modules.config.path_outputs).resolve()
+            root = Path(os.environ.get("IDEAL_PROJECT_ROOT", str(outputs.parent)))
+            _store = ProjectStore(root, outputs)
+        return _store
+
+
+def settings_signature():
+    import args_manager
+    return dict(version=1, loras=modules.config.default_max_lora_number,
+                controlnet=modules.config.default_controlnet_image_count,
+                enhance=modules.config.default_enhance_tabs,
+                metadata=not args_manager.args.disable_metadata,
+                image_log=not args_manager.args.disable_image_log)
+
+
+def enqueue_args(args, title="", profile=None, attach=False):
+    import args_manager
+    if args_manager.args.disable_image_log:
+        raise ValueError("Ative o salvamento de imagens para utilizar a fila persistente.")
+    task = AsyncTask(list(args), defer_output=True)
+    with _queue_lock:
+        job = project_store().enqueue(task.args, settings_signature(), task.image_number,
+                                      task.batch_size, title=title or task.prompt[:65],
+                                      profile=profile, seed=task.seed)
+        if attach:
+            task.queue_job_id = job["id"]
+            task.yields = batch_generation.EventBuffer()
+            _attached[job["id"]] = task
+    return job, task
+
+
+def submit(task):
+    import args_manager
+    if args_manager.args.disable_image_log:
+        async_tasks.append(task)
+        return
+    with _queue_lock:
+        job = project_store().enqueue(task.args, settings_signature(), task.image_number,
+                                      task.batch_size, title=task.prompt[:65], seed=task.seed)
+        task.queue_job_id = job["id"]
+        task.yields = batch_generation.EventBuffer()
+        _attached[job["id"]] = task
+
+
+def queue_action(job_id, action):
+    import ldm_patched.modules.model_management as management
+    with _queue_lock:
+        store = project_store()
+        job = store.job(job_id)
+        if action == "pause" and job["status"] == "running":
+            if _active_task is not None and _active_task.queue_job_id == job_id:
+                _active_task.last_stop = "stop"
+                if _active_task.processing:
+                    management.interrupt_current_processing()
+                return "Pausa solicitada. Aguarde a finalização da imagem atual."
+            raise ValueError("Trabalho em outra sessão. Pause na sessão que o está executando.")
+        job = store.action(job_id, action)
+        if action in ("pause", "cancel"):
+            attached = _attached.pop(job_id, None)
+            if attached is not None:
+                attached.batch_summary = dict(status="stopped", requested=job["requested"],
+                    generated=job["generated"], completed_batches=job["next_index"] // job["size"],
+                    batches=(job["requested"] + job["size"] - 1) // job["size"])
+                attached.yields.append(["finish", attached.results])
+        return "Estado: " + job["status"]
+
+
+def checkpoint_slot(child, index, produced):
+    parent = child._parent
+    if parent is None or parent.queue_job_id is None or child.should_enhance:
+        return
+    store = project_store()
+    job = store.job(parent.queue_job_id)
+    if index + 1 > job["next_index"]:
+        store.checkpoint(job["id"], index + 1, job["generated"] + int(produced))
+
+
+def prepare_queued_task(job, attached=None):
+    store = project_store()
+    # Attached requests already contain the validated immutable snapshot.
+    # Only reload reference arrays from disk for recovered/background jobs.
+    task = attached if attached is not None else AsyncTask(
+        store.load_inputs(job["id"], settings_signature()), defer_output=True)
+    task.queue_job_id = job["id"]
+    if attached is None:
+        task.yields = batch_generation.EventBuffer()
+    root = store.output_root(job["profile"])
+    archive = (store.root / "influencers" / job["profile"] / "prompts") if job["profile"] else None
+    if job["output"]:
+        task.output = GenerationOutput.resume(root, job["output"], archive_root=archive)
+    else:
+        task.output = GenerationOutput(root, task.prompt, task.negative_prompt, archive_root=archive)
+        job = store.bind_output(job["id"], task.output.relative_folder)
+    # Reconcile the tiny window between the image metadata commit and the
+    # queue checkpoint. Enhance is committed at the end of each full lot.
+    if not task.should_enhance:
+        committed = {e["generation_slot"] for e in task.output.images
+                     if e.get("generation_phase") == "base" and type(e.get("generation_slot")) is int}
+        offset, generated = job["next_index"], job["generated"]
+        while offset in committed and offset < job["requested"]:
+            offset += 1
+            generated += 1
+        if offset > job["next_index"]:
+            job = store.checkpoint(job["id"], offset, generated)
+    task.resume_offset, task.resume_generated = job["next_index"], job["generated"]
+    task.results = [str(task.output.folder / e["filename"]) for e in task.output.images]
+    task.checkpoint_batch = lambda offset, count: store.checkpoint(job["id"], offset, count)
+    return task
 
 
 class EarlyReturnException(BaseException):
@@ -770,6 +896,7 @@ def worker():
 
             tasks.append(dict(
                 task_seed=task_seed,
+                generation_slot=i, generation_phase='base',
                 task_prompt=task_prompt,
                 task_negative_prompt=task_negative_prompt,
                 positive=positive_basic_workloads,
@@ -1064,6 +1191,7 @@ def worker():
             async_task, prompt, negative_prompt, base_model_additional_loras, 1, True,
             use_expansion, use_style, use_synthetic_refiner, current_progress)
         task_enhance = tasks_enhance[0]
+        task_enhance['generation_phase'] = 'enhance'
         # TODO could support vary, upscale and CN in the future
         # if 'cn' in goals:
         #     apply_control_nets(async_task, height, ip_adapter_face_path, ip_adapter_path, width)
@@ -1362,6 +1490,7 @@ def worker():
 
                 current_progress = int(preparation_steps + (100 - preparation_steps) / float(all_steps) * async_task.steps * (current_task_id + 1))
                 async_task.completed_base_images += 1
+                checkpoint_slot(async_task, async_task.batch_offset + current_task_id, True)
                 if async_task.should_enhance:
                     images_to_enhance += imgs
                 del imgs
@@ -1370,6 +1499,7 @@ def worker():
                 if async_task.last_stop == 'skip':
                     print('User skipped')
                     async_task.last_stop = False
+                    checkpoint_slot(async_task, async_task.batch_offset + current_task_id, False)
                     current_progress = int(preparation_steps + (100 - preparation_steps) / float(all_steps) * async_task.steps * (current_task_id + 1))
                     continue
                 else:
@@ -1571,27 +1701,97 @@ def worker():
         child.args.clear()
         gc.collect()
 
-    while True:
-        time.sleep(0.01)
-        if len(async_tasks) > 0:
-            task = async_tasks.pop(0)
+    global _active_task
+    store = project_store()
+    lease_ready = False
+    next_poll = 0
+    heartbeat_stop = threading.Event()
 
+    def keep_lease():
+        while not heartbeat_stop.wait(15):
             try:
-                if task.image_number > task.batch_size:
-                    batch_generation.run_batches(task, make_batch_task, handler, finalize_batch, cleanup_batch)
-                else:
-                    handler(task)
-                    if task.generate_image_grid:
-                        build_image_wall(task)
-                task.yields.append(['finish', task.results])
-                pipeline.prepare_text_encoder(async_call=True)
-            except:
+                store.heartbeat()
+            except Exception as exc:
+                print(f"[IDEAL] Falha ao renovar fila: {exc}", flush=True)
+
+    atexit.register(store.release_worker)
+    while True:
+        time.sleep(0.05)
+        task = None
+        job = None
+        if async_tasks:
+            task = async_tasks.pop(0)
+        elif time.monotonic() >= next_poll:
+            next_poll = time.monotonic() + 3
+            try:
+                if not lease_ready:
+                    lease_ready = store.acquire_worker()
+                    if lease_ready:
+                        threading.Thread(target=keep_lease, daemon=True).start()
+                        print("[IDEAL] Fila persistente ativa; trabalhos pendentes serão retomados.", flush=True)
+                if lease_ready:
+                    with _queue_lock:
+                        job = store.claim()
+                        if job is not None:
+                            attached = _attached.get(job["id"])
+                            task = attached or AsyncTask([], defer_output=True)
+                            _active_task = task
+                            task.queue_job_id = job["id"]
+            except Exception:
                 traceback.print_exc()
-                task.yields.append(['finish', task.results])
-            finally:
-                task.processing = False
-                if pid in modules.patch.patch_settings:
-                    del modules.patch.patch_settings[pid]
+                next_poll = time.monotonic() + 5
+        if task is None:
+            continue
+
+        start = time.monotonic()
+        try:
+            with ldm_patched.modules.model_management.interrupt_processing_mutex:
+                ldm_patched.modules.model_management.interrupt_processing = False
+            if job is not None:
+                with _queue_lock:
+                    requested_stop = task.last_stop
+                    task = prepare_queued_task(job, _attached.get(job["id"]))
+                    if requested_stop:
+                        task.last_stop = requested_stop
+                    _active_task = task
+                # Always use the batch runner for durable requests, including a
+                # single image, so checkpoints and progress are consistent.
+                batch_generation.run_batches(task, make_batch_task, handler, finalize_batch, cleanup_batch)
+                status = task.batch_summary["status"]
+                store.change(job["id"], status="paused" if status == "stopped" else status,
+                             seconds=job.get("seconds", 0) + time.monotonic() - start)
+            elif task.image_number > task.batch_size:
+                batch_generation.run_batches(task, make_batch_task, handler, finalize_batch, cleanup_batch)
+            else:
+                handler(task)
+                if task.generate_image_grid:
+                    build_image_wall(task)
+            task.yields.append(['finish', task.results])
+            try:
+                pipeline.prepare_text_encoder(async_call=True)
+            except Exception:
+                traceback.print_exc()
+        except Exception as exc:
+            traceback.print_exc()
+            if job is not None:
+                try:
+                    store.change(job["id"], status="paused" if task.last_stop == "stop" else "failed", error=str(exc)[:500],
+                                 seconds=job.get("seconds", 0) + time.monotonic() - start)
+                except Exception:
+                    traceback.print_exc()
+                if task.batch_summary is None:
+                    task.batch_summary = dict(status="failed", requested=job["requested"],
+                        generated=job["generated"], completed_batches=job["next_index"] // job["size"],
+                        batches=(job["requested"] + job["size"] - 1) // job["size"])
+            task.yields.append(['finish', task.results])
+        finally:
+            task.processing = False
+            with _queue_lock:
+                if job is not None:
+                    _attached.pop(job["id"], None)
+                _active_task = None
+            if pid in modules.patch.patch_settings:
+                del modules.patch.patch_settings[pid]
     pass
 
 

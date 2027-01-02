@@ -31,13 +31,11 @@ def get_task(*args):
     args = list(args)
     args.pop(0)
 
-    return worker.AsyncTask(args=args)
+    return worker.AsyncTask(args=args, defer_output=True)
 
 def generate_clicked(task: worker.AsyncTask):
     import ldm_patched.modules.model_management as model_management
 
-    with model_management.interrupt_processing_mutex:
-        model_management.interrupt_processing = False
     # outputs=[progress_html, progress_window, progress_gallery, gallery]
 
     if len(task.args) == 0:
@@ -46,12 +44,14 @@ def generate_clicked(task: worker.AsyncTask):
     execution_start_time = time.perf_counter()
     finished = False
 
-    yield gr.update(visible=True, value=modules.html.make_progress_html(1, 'Waiting for task to start ...')), \
+    try:
+        worker.submit(task)
+    except (ValueError, OSError, RuntimeError) as exc:
+        raise gr.Error(f"Não foi possível registrar a geração: {exc}")
+    yield gr.update(visible=True, value=modules.html.make_progress_html(1, 'Aguardando na fila de geração ...')), \
         gr.update(visible=True, value=None), \
         gr.update(visible=False, value=None), \
         gr.update(visible=False)
-
-    worker.async_tasks.append(task)
 
     while not finished:
         time.sleep(0.01)
@@ -169,6 +169,12 @@ with shared.gradio_root:
 
                     def stop_clicked(currentTask):
                         import ldm_patched.modules.model_management as model_management
+                        if currentTask.queue_job_id is not None:
+                            try:
+                                worker.queue_action(currentTask.queue_job_id, "pause")
+                            except ValueError as exc:
+                                print(f"[IDEAL] {exc}")
+                            return currentTask
                         currentTask.last_stop = 'stop'
                         if (currentTask.processing):
                             model_management.interrupt_current_processing()
@@ -176,6 +182,8 @@ with shared.gradio_root:
 
                     def skip_clicked(currentTask):
                         import ldm_patched.modules.model_management as model_management
+                        if not currentTask.processing:
+                            return currentTask
                         currentTask.last_stop = 'skip'
                         if (currentTask.processing):
                             model_management.interrupt_current_processing()
@@ -1126,6 +1134,31 @@ with shared.gradio_root:
                       outputs=[prompt, style_selections], show_progress=True, queue=True) \
                 .then(fn=style_sorter.sort_styles, inputs=style_selections, outputs=style_selections, queue=False, show_progress=False) \
                 .then(lambda: None, _js='()=>{refresh_style_localization();}')
+
+    # The original generation interface remains unchanged. Studio has its own
+    # full-width workspace and uses the same controls/worker for real inference.
+    from modules.studio_ui import build_studio
+    studio_controls = ctrls[1:]
+    def studio_index(component):
+        return next(i for i, c in enumerate(studio_controls) if c is component)
+    studio_fields = {
+        'prompt': studio_index(prompt), 'negative': studio_index(negative_prompt),
+        'image_number': studio_index(image_number), 'seed': studio_index(image_seed),
+        'base_model': studio_index(base_model), 'styles': studio_index(style_selections),
+        'input_checkbox': studio_index(input_image_checkbox), 'current_tab': studio_index(current_tab),
+        'mix_vary': studio_index(mixing_image_prompt_and_vary_upscale),
+        'mix_inpaint': studio_index(mixing_image_prompt_and_inpaint),
+        'debug_cn': studio_index(debugging_cn_preprocessor),
+        'debug_inpaint': studio_index(debugging_inpaint_preprocessor),
+        'lora_indices': [studio_index(c) for c in lora_ctrls],
+    }
+    if ip_images:
+        studio_fields.update(ip_image=studio_index(ip_images[0]), ip_type=studio_index(ip_types[0]),
+                             ip_stop=studio_index(ip_stops[0]), ip_weight=studio_index(ip_weights[0]))
+    build_studio(gr, shared.gradio_root, worker, studio_controls, studio_fields,
+                 {'prompt': prompt, 'negative': negative_prompt}, lora_ctrls,
+                 modules.config, flags, constants.MAX_SEED)
+
 
 def dump_default_english_config():
     from modules.localization import dump_english_config

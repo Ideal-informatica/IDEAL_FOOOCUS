@@ -41,6 +41,10 @@ def log(img, metadata, metadata_parser: MetadataParser | None = None, output_for
 
     parsed_parameters = metadata_parser.to_string(metadata.copy()) if metadata_parser is not None else ''
     image = Image.fromarray(img)
+    write_path = local_temp_filename
+    if not temporary and generation is not None:
+        target = Path(local_temp_filename)
+        write_path = str(target.with_name('.' + target.stem + '.writing' + target.suffix))
 
     if output_format == OutputFormat.PNG.value:
         if parsed_parameters != '':
@@ -49,19 +53,21 @@ def log(img, metadata, metadata_parser: MetadataParser | None = None, output_for
             pnginfo.add_text('fooocus_scheme', metadata_parser.get_scheme().value)
         else:
             pnginfo = None
-        image.save(local_temp_filename, pnginfo=pnginfo)
+        image.save(write_path, pnginfo=pnginfo)
     elif output_format in (OutputFormat.JPEG.value, OutputFormat.WEBP.value):
         exif = Image.Exif()
         if metadata_parser is not None:
             from modules.meta_parser import get_exif
             exif = get_exif(parsed_parameters, metadata_parser.get_scheme().value)
         if output_format == OutputFormat.JPEG.value:
-            image.save(local_temp_filename, quality=95, optimize=True, progressive=True, exif=exif)
+            image.save(write_path, quality=95, optimize=True, progressive=True, exif=exif)
         else:
-            image.save(local_temp_filename, quality=95, lossless=False, exif=exif)
+            image.save(write_path, quality=95, lossless=False, exif=exif)
     else:
-        image.save(local_temp_filename)
+        image.save(write_path)
 
+    if write_path != local_temp_filename:
+        os.replace(write_path, local_temp_filename)
     if temporary:
         return local_temp_filename
 

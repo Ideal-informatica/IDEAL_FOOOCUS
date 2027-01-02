@@ -1,3 +1,14 @@
+# 2.6.0 · IDEAL Studio
+
+* Reúne geração em massa, fila persistente e retomada após quedas, inclusive para o botão Gerar normal. Mantém até 500 imagens por trabalho e lotes de 1 a 20.
+* Importação de múltiplos prompts TXT/CSV, contagem e seed por trabalho, pausa, retomada e cancelamento de pendências.
+* Perfis de influenciadores com identidade fixa, negativo, configurações completas e referência facial opcional com FaceSwap nativo.
+* Biblioteca de prompts, galeria paginada por perfil, favoritos, comparação lado a lado com metadados e exportação ZIP.
+* Coleções de LoRAs e monitor de CPU/RAM/VRAM/disco/desempenho.
+* Mantém o cache Realistic e as pastas por data/hora, incluindo históricos e prompts. Notebook permanente e modo CPU/GPU preservados.
+* Recuperação por imagem base ou lote completo quando Enhance está ativo; arquivos anteriores não são sobrescritos. Use uma VM por biblioteca.
+* Testes unitários locais da persistência, recuperação e callbacks de interface; validação de geração real e integração com Drive/Gradio no Colab ainda necessária.
+
 # 2.5.14 · IDEAL Fooocus
 
 * Geração de 1 a 500 imagens por solicitação, com lotes sequenciais de 1 a 20 (padrão: 5).

@@ -185,7 +185,8 @@ def main(pasta_drive="", modo_execucao="GPU"):
                config_path=str(config / "config.txt"),
                config_example_path=str(config / "config_modification_tutorial.txt"),
                default_save_metadata_to_images="True", default_output_format="png",
-               path_outputs=str(outputs), IDEAL_PROMPTS_PATH=str(prompts))
+               path_outputs=str(outputs), IDEAL_PROMPTS_PATH=str(prompts),
+               IDEAL_PROJECT_ROOT=str(root))
     configure_execution(env, mode, config)
     local_proxy_exceptions(env)
     # O carregador nativo reutiliza os pesos já presentes no Drive.

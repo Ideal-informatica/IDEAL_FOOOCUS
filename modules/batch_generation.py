@@ -59,11 +59,19 @@ class Batch:
         return int(100 * (self.offset + self.size * fraction) / self.total)
 
 
-def plan_batches(total, size):
+def plan_batches(total, size, start=0):
     total, size = image_count(total), batch_size(size)
+    if not 0 <= start <= total:
+        raise ValueError("Posição de recuperação inválida.")
     count = (total + size - 1) // size
-    return [Batch(index + 1, count, offset, min(size, total - offset), total)
-            for index, offset in enumerate(range(0, total, size))]
+    result = []
+    offset = start
+    while offset < total:
+        index = offset // size
+        length = min((index + 1) * size, total) - offset
+        result.append(Batch(index + 1, count, offset, length, total))
+        offset += length
+    return result
 
 
 def image_seed(base_seed, index, max_seed, disable_increment=False):
@@ -150,18 +158,20 @@ def run_batches(parent, make_child, execute, finalize, cleanup):
     make_child must share the output and stop state with parent. finalize runs
     even on failure to preserve already saved images; cleanup releases caches.
     """
-    plan = plan_batches(parent.image_number, parent.batch_size)
+    start = getattr(parent, "resume_offset", 0)
+    plan = plan_batches(parent.image_number, parent.batch_size, start)
+    total_batches = (parent.image_number + parent.batch_size - 1) // parent.batch_size
     parent.batched_results = True
     parent.processing = True
-    done = 0
-    generated = 0
-    completed_batches = 0
+    done = start
+    generated = getattr(parent, "resume_generated", 0)
+    completed_batches = total_batches if start == parent.image_number else start // parent.batch_size
     status = "running"
 
     def update():
         parent.batch_summary = dict(
             requested=parent.image_number, size=parent.batch_size,
-            batches=len(plan), completed_batches=completed_batches,
+            batches=total_batches, completed_batches=completed_batches,
             processed=done, generated=generated, status=status)
         if parent.output is not None:
             parent.output.set_batch_progress(**parent.batch_summary)
@@ -192,6 +202,9 @@ def run_batches(parent, make_child, execute, finalize, cleanup):
                         parent.results.extend(child.results)
                     if succeeded and parent.last_stop != "stop" and not child.terminal_operation:
                         completed_batches += 1
+                        callback = getattr(parent, "checkpoint_batch", None)
+                        if callback is not None:
+                            callback(batch.offset + batch.size, generated)
                     update()
                 finally:
                     cleanup(child)

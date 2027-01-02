@@ -1,7 +1,9 @@
 """Files shared by the persisted images of a single Generate request."""
 
 import json
+import html
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from itertools import count
@@ -29,13 +31,13 @@ def replace_text(path: Path, text: str):
 class GenerationOutput:
     """Owned by one AsyncTask. Never change the global output path."""
 
-    def __init__(self, root, prompt, negative_prompt, *, created_at=None):
+    def __init__(self, root, prompt, negative_prompt, *, created_at=None, archive_root=None):
         started = (created_at or datetime.now(SAO_PAULO)).astimezone(SAO_PAULO)
         day = started.strftime('Dia=%d-%m-%Y')
         stamp = started.strftime('hora=%H-%M-%S')
         root = Path(root).absolute()
         root.mkdir(parents=True, exist_ok=True)
-        prompts_root = os.environ.get('IDEAL_PROMPTS_PATH')
+        prompts_root = archive_root if archive_root is not None else os.environ.get('IDEAL_PROMPTS_PATH')
         archive = Path(prompts_root).absolute() if prompts_root else None
         if archive is not None and archive.resolve() == root.resolve():
             archive = None  # The regular output already contains these files.
@@ -83,17 +85,66 @@ class GenerationOutput:
     def history_path(self):
         return self.folder / 'log.html'
 
+    @classmethod
+    def resume(cls, root, relative, archive_root=None):
+        root = Path(root).resolve()
+        directory = (root / relative).resolve()
+        if not directory.is_relative_to(root) or not directory.is_dir():
+            raise ValueError("Pasta de recuperação inválida.")
+        data = json.loads((directory / 'metadata.json').read_text(encoding='utf-8'))
+        self = cls.__new__(cls)
+        self.folder, self.relative_folder = directory, directory.relative_to(root)
+        prompts = archive_root if archive_root is not None else os.environ.get('IDEAL_PROMPTS_PATH')
+        self.prompt_folder = (Path(prompts).resolve() / self.relative_folder) if prompts else None
+        if self.prompt_folder == directory:
+            self.prompt_folder = None
+        if self.prompt_folder is not None:
+            self.prompt_folder.mkdir(parents=True, exist_ok=True)
+        self.images = [entry for entry in data.get('images', [])
+                       if isinstance(entry.get('filename'), str)
+                       and re.fullmatch(r'imagem_\d+\.(png|jpeg|webp)', entry['filename'])
+                       and (directory / entry['filename']).is_file()]
+        self.created_at = data['created_at']
+        previous_elapsed = max((i.get('elapsed_seconds_since_request', 0) for i in self.images), default=0)
+        self.started_monotonic = time.monotonic() - previous_elapsed
+        self.execution_mode = data.get('execution_mode')
+        self.prompt, self.negative_prompt = data['prompt'], data['negative_prompt']
+        self.batch_progress = data.get('batch_progress')
+        self.html_entries = ''
+        if self.history_path.is_file():
+            parts = self.history_path.read_text(encoding='utf-8').split('<!--fooocus-log-split-->')
+            if len(parts) == 3:
+                self.html_entries = parts[1]
+        # A crash between the metadata commit and the history write must not
+        # hide files which were already committed.
+        for entry in self.images:
+            filename = entry['filename']
+            tag = filename.replace('.', '_')
+            if f'id="{tag}"' not in self.html_entries:
+                escaped = html.escape(filename)
+                params = html.escape(json.dumps(entry.get('parameters', {}), ensure_ascii=False))
+                self.html_entries += (f'<div id="{tag}"><a href="{escaped}"><img src="{escaped}" '
+                                      f'loading="lazy" width="240"></a><p>{escaped}</p><pre>{params}</pre></div>')
+        return self
+
     def next_image(self, extension):
         if extension not in OutputFormat.list():
             raise ValueError(f'Unsupported output format: {extension}')
-        return self.folder / f'imagem_{len(self.images) + 1:03d}.{extension}'
+        # Never overwrite a file that reached disk before a VM was terminated
+        # but whose metadata did not yet reach Drive.
+        index = len(self.images) + 1
+        if self.images:
+            index = max(index, max(int(e['filename'].split('_')[1].split('.')[0]) for e in self.images) + 1)
+        while any((self.folder / f'imagem_{index:03d}.{ext}').exists() for ext in OutputFormat.list()):
+            index += 1
+        return self.folder / f'imagem_{index:03d}.{extension}'
 
     def record_image(self, filename, metadata, task):
         entry = dict(filename=filename, parameters={key: value for _, key, value in metadata})
         if self.execution_mode is not None:
             entry['elapsed_seconds_since_request'] = round(time.monotonic() - self.started_monotonic, 3)
         if task is not None:
-            for key in ('positive', 'negative'):
+            for key in ('positive', 'negative', 'generation_slot', 'generation_phase'):
                 if key in task:
                     entry[key] = task[key]
         self.images.append(entry)
